@@ -72,12 +72,12 @@ alloc node Heap{ cells = c, next = n, apps = a} =
     in (Ptr n, Heap c' next' apps')
 
 -- | Given an allocation function, fold it over a list of nodes to allocate and
--- return the list of pointers into the heap, and the final heal.
+-- return the list of pointers into the heap, and the final heap.
 allocManyGeneric :: (Node -> Heap -> (Ptr, Heap)) -> [Node] -> Heap -> ([Ptr], Heap)
 allocManyGeneric f xs h =
-    let (ptrs, h') = foldl (\(ps, h) n -> let (ptr, h') = f n h
-                                        in (ptr : ps, h')) ([], h) xs
-    in (reverse ptrs, h')
+    let (ptrs, finHeap) = DL.foldl' (\(ps, heap) n -> let (ptr, h') = f n heap
+                                                      in (ptr : ps, h')) ([], h) xs
+    in (reverse ptrs, finHeap)
 
 allocMany :: [Node] -> Heap -> ([Ptr], Heap)
 allocMany = allocManyGeneric alloc

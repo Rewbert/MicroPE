@@ -22,7 +22,7 @@ optionsP = Options
     <*> option auto
           (  long "int-table-low"
           <> showDefault
-          <> value 0
+          <> value (-10)
           <> help "Low bound for the int table of constant int nodes")
     <*> option auto
           (  long "int-table-high"

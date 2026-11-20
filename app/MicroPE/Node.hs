@@ -104,8 +104,6 @@ primitives = [
              , "f/="
              , "f<"
              , "f<="
-             , "f<"
-             , "f<=" -- 50
              , "f>"
              , "f>="
              , "fshow"
@@ -121,7 +119,6 @@ primitives = [
              , "ashr"
              , "inv"
              , "toDbl"
-             , "toInt"
              , "u<"
              , "u<="
              , "u>"

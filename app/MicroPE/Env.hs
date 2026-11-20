@@ -75,7 +75,7 @@ initialHeap opts =
         (eq,h'') = alloc (App k k) h'
 
         -- set up the constant object
-        constants = Constants
+        consts = Constants
             { intTable = itPtrs
             , MicroPE.Env.primitives = primPtrs
             
@@ -99,6 +99,6 @@ initialHeap opts =
             , combBINBS2   = lookupPtr (Lit (LPrim "BINBS2")) h''
             , combBINBS1   = lookupPtr (Lit (LPrim "BINBS1")) h''
 
-            , combUnit = lookupPtr (Lit (LPrim "IO.>>='")) h''
+            , combUnit = lookupPtr (Lit (LPrim "I")) h''
             }
-    in (constants, h'')
+    in (consts, h'')
