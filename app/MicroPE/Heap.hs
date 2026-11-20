@@ -1,5 +1,6 @@
 module MicroPE.Heap (
     Heap,
+    Ptr,
     empty,
     lookup,
     follow,
