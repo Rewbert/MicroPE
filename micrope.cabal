@@ -22,8 +22,11 @@ executable micrope
       MicroPE.Node
       MicroPE.Heap
       MicroPE.Heap.Ptr
+      MicroPE.Env
+      MicroPE.Options
     -- other-extensions:
     build-depends:    base ^>=4.17.2.1,
-                      containers
+                      containers,
+                      optparse-applicative
     hs-source-dirs:   app
     default-language: Haskell2010

@@ -1,4 +1,8 @@
 module Main (main) where
 
+import MicroPE.Options
+
 main :: IO ()
-main = putStrLn "Hello, Haskell!"
+main = do
+    opts <- parseOptions
+    print opts
