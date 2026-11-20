@@ -10,7 +10,10 @@ data Lit
     | LUStr String       -- ^ UTF-8 encoded string
     | LPrim String       -- ^ Combinator or other primitive
     | LForImp String Int -- ^ Foreign import, name and arity
-    deriving (Eq, Ord, Show)
+    deriving (Eq, Ord)
+
+instance Show Lit where
+    show = renderLit
 
 -- | Render a literal in the format it is found in the compiler output
 renderLit :: Lit -> String
@@ -20,10 +23,6 @@ renderLit l = case l of
     LUStr str     -> 'u' : '-' : show str
     LPrim str     -> str
     LForImp str _ -> '^' : str
-
-
-pattern S :: Node
-pattern S = Lit (LPrim "S")
 
 -- I should enumerate all the combinators here, I guess?
 
@@ -35,6 +34,18 @@ data Node
     | Array Int
     | Lit Lit
     | Dummy String
+    deriving (Eq)
+
+instance Show Node where
+    show = renderNode
+
+renderNode :: Node -> String
+renderNode n = case n of
+    App (Ptr i) (Ptr j) -> concat [show i, "@", show j]
+    Ind (Ptr i)         -> concat ["*", show i]
+    Array i             -> concat ["<array>", show i]
+    Lit l               -> renderLit l
+    Dummy d             -> concat ["dummy-", d]
 
 -- * Primitive combinators
 

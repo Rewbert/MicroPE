@@ -33,6 +33,7 @@ optionsP = Options
           (  metavar "FILE"
           <> help "Program to partially evaluate" )
 
+-- TODO there should be some checks here, e.g. verifying the bounds of the int table
 parseOptions :: IO Options
 parseOptions = execParser $ info (optionsP <**> helper)
     (  fullDesc

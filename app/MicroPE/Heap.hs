@@ -3,13 +3,18 @@ module MicroPE.Heap (
     Ptr,
     empty,
     lookup,
+    lookupPtr,
     follow,
     alloc,
+    allocMany,
     allocShared,
+    allocManyShared,
     update
 ) where
 
 import Prelude hiding (lookup)
+
+import qualified Data.List as DL
 
 import MicroPE.Heap.Ptr
 import MicroPE.Node
@@ -27,6 +32,9 @@ data Heap = Heap
     , apps  :: HCIndex        -- ^ A reverse-index from an applications contents to the cells that hold it
     }
 
+instance Show Heap where
+    show Heap{ cells = c } = unlines $ map (\(i,v) -> concat [show i, " -> ", show v]) $ IM.toList c
+
 empty :: Heap
 empty = Heap IM.empty 0 IM.empty
 
@@ -36,6 +44,16 @@ lookup      :: Ptr -> Heap -> Node
 lookup (Ptr i) h = case IM.lookup i (cells h) of
     Just n  -> n
     Nothing -> error $ "lookup failed: cell" ++ show i ++ " not allocated"
+
+-- | Look up the cell in which a primitive node is allocated. Throws an error if
+-- the queried node is an application. You are not really meant to use this, but
+-- in rare occasions it might be needed
+lookupPtr :: Node -> Heap -> Ptr
+lookupPtr n@(App _ _) _ = error $ "can only look up the cell of primitive nodes, not applications such as: " ++ show n
+lookupPtr n Heap{ cells = c } =
+    case DL.find (\(_,n') -> n == n') $ IM.assocs c of
+        Just (i,_) -> Ptr i
+        Nothing -> error $ "node is not allocated: " ++ show n
 
 -- | Follow a heap pointer through a chain of indirection nodes.
 -- Stops chasing when the given pointer does not point to an indirection
@@ -53,12 +71,26 @@ alloc node Heap{ cells = c, next = n, apps = a} =
         apps' = index (Ptr n) node a
     in (Ptr n, Heap c' next' apps')
 
+-- | Given an allocation function, fold it over a list of nodes to allocate and
+-- return the list of pointers into the heap, and the final heal.
+allocManyGeneric :: (Node -> Heap -> (Ptr, Heap)) -> [Node] -> Heap -> ([Ptr], Heap)
+allocManyGeneric f xs h =
+    let (ptrs, h') = foldl (\(ps, h) n -> let (ptr, h') = f n h
+                                        in (ptr : ps, h')) ([], h) xs
+    in (reverse ptrs, h')
+
+allocMany :: [Node] -> Heap -> ([Ptr], Heap)
+allocMany = allocManyGeneric alloc
+
 -- | Allocate a cell on the heap for the given node, unless the given node is
 -- an application node and the application is already allocated
 allocShared :: Node -> Heap -> (Ptr, Heap)
 allocShared n h = case queryIndex n (apps h) of
     Just p -> (p, h)
     Nothing -> alloc n h
+
+allocManyShared :: [Node] -> Heap -> ([Ptr], Heap)
+allocManyShared = allocManyGeneric allocShared
 
 -- | Update the contents of a previously allocated cell. The hash consing index is
 -- maintained across the operation.
