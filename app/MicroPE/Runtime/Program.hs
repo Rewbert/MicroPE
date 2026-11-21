@@ -1,8 +1,14 @@
 module MicroPE.Runtime.Program where
 
+import qualified Data.Map as M
+
 import MicroPE.Heap.Ptr
-import MicroPE.Heap
-import MicroPE.Node as N
+
+data Program = Program
+    { known :: Known            -- ^ Known nodes, allocated just once
+    , names :: M.Map String Ptr -- ^ Names which will associate a source-level
+                                --   name with the heap cell at which its root can be found.
+    }
 
 -- | These are nodes that will be allocated and never garbage collected.
 -- They contain the int table, the primitive combinator nodes, and some nodes that will be
@@ -35,53 +41,3 @@ data Known = Known
 
     , combUnit :: Ptr
     } deriving Show
-
--- | Set up the initial heap with the constant leaf nodes allocated, and the
--- Constants object that holds pointers to these nodes. This will be used to
--- gather roots during garbage collection, as we don't want the constant
--- nodes to be garbage collected.
-initialHeap :: (Int, Int) -> Heap -> (Known, Heap)
-initialHeap (itLow, itHigh) initHeap =
-        -- Allocate the primitive nodes
-    let (primPtrs, combHeap) = allocMany (map (Lit . LPrim) N.primitives) initHeap
-
-        -- Allocate the int table
-        (itPtrs, itHeap) = allocMany (map (Lit . LInt) [itLow .. itHigh]) combHeap
-
-        z = lookupPtr (Lit (LPrim "Z")) itHeap
-        a = lookupPtr (Lit (LPrim "A")) itHeap -- true
-        k = lookupPtr (Lit (LPrim "K")) itHeap -- false
-
-        -- allocate and retain handles to the comparison results
-        (lt,h) = alloc (App z k) itHeap
-        (gt,h') = alloc (App k a) h
-        (eq,h'') = alloc (App k k) h'
-
-        -- set up the constant object
-        consts = Known
-            { intTable = itPtrs
-            , MicroPE.Runtime.Program.primitives = primPtrs
-            
-            , combTrue = a
-            , combFalse = k
-            
-            , combLT = lt
-            , combGT = gt
-            , combEQ = eq
-
-            , combIOReturn = lookupPtr (Lit (LPrim "IO.return")) h''
-            , combIOBind   = lookupPtr (Lit (LPrim "IO.>>=")) h''
-            , combIOThen   = lookupPtr (Lit (LPrim "IO.>>")) h''
-            , combIOCCBind = lookupPtr (Lit (LPrim "IO.C'BIND")) h''
-            , combIOHBind  = lookupPtr (Lit (LPrim "IO.>>='")) h''
-
-            , combBININT2  = lookupPtr (Lit (LPrim "BININT2")) h''
-            , combBININT1  = lookupPtr (Lit (LPrim "BININT1")) h''
-            , combUNINT1   = lookupPtr (Lit (LPrim "UNINT1")) h''
-            , combUNDBL1   = lookupPtr (Lit (LPrim "UNDBL1")) h''
-            , combBINBS2   = lookupPtr (Lit (LPrim "BINBS2")) h''
-            , combBINBS1   = lookupPtr (Lit (LPrim "BINBS1")) h''
-
-            , combUnit = lookupPtr (Lit (LPrim "I")) h''
-            }
-    in (consts, h'')
