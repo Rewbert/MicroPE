@@ -7,7 +7,7 @@ import Options.Applicative
 -- | Configuration object that carries the entire config
 data Options = Options
     { optHashCons  :: Bool -- ^ Should hash consing be enabled?
-    , optCountReds :: Bool -- ^ Should the PE count how many reductions it performs?
+    , optCollStats :: Bool -- ^ Should the PE collect statistics as it runs?
 
     , optITLow    :: Int -- ^ Low bound for the int table
     , optITHigh   :: Int -- ^ High bound for the int table
@@ -21,9 +21,9 @@ optionsP = Options
           (  long "hash-consing"
           <> help "Enable hash-consing" )
     <*> flag True False
-          (  long "count-reductions"
+          (  long "dont-collect-statistics"
           <> showDefault
-          <> help "Should the partial evaluator count how many reductions it performs?")
+          <> help "Should the partial evaluator collect statistics, such as reduction count and GC count?")
     <*> option auto
           (  long "int-table-low"
           <> showDefault
