@@ -5,5 +5,5 @@ import MicroPE.Runtime.Machine
 import MicroPE.Runtime.Program
 import MicroPE.Heap
 
-load :: Options -> Machine
+load :: Options -> IO (Program, Machine)
 load opts = undefined
