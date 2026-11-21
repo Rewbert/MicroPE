@@ -1,7 +1,7 @@
 module Main (main) where
 
 import MicroPE.Options
-import MicroPE.Env
+import MicroPE.Runtime.Machine
 
 main :: IO ()
 main = do

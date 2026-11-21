@@ -122,7 +122,10 @@ unindex :: Ptr -> Node -> HCIndex -> HCIndex
 unindex (Ptr i) (App (Ptr f) (Ptr a)) hci =
     case IM.lookup f hci of
         Just m -> case IM.lookup a m of
-            Just s -> IM.insert f (IM.insert a (IS.delete i s) m) hci
+            Just s -> let s' = IS.delete i s
+                      in if IS.null s'
+                           then IM.insert f (IM.delete a m) hci
+                           else IM.insert f (IM.insert a (IS.delete i s) m) hci
             Nothing -> hci
         Nothing -> hci
 unindex _ _ hci = hci

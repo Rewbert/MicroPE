@@ -1,4 +1,4 @@
-module MicroPE.Env where
+module MicroPE.Runtime.Machine where
 
 import MicroPE.Heap as H
 import MicroPE.Node as N
@@ -77,7 +77,7 @@ initialHeap opts =
         -- set up the constant object
         consts = Constants
             { intTable = itPtrs
-            , MicroPE.Env.primitives = primPtrs
+            , MicroPE.Runtime.Machine.primitives = primPtrs
             
             , combTrue = a
             , combFalse = k

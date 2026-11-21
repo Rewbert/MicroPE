@@ -22,7 +22,7 @@ executable micrope
       MicroPE.Node
       MicroPE.Heap
       MicroPE.Heap.Ptr
-      MicroPE.Env
+      MicroPE.Runtime.Machine
       MicroPE.Options
     -- other-extensions:
     build-depends:    base ^>=4.17.2.1,
