@@ -23,7 +23,7 @@ data Stats = Stats
     -- add more
     }
 
-type Eval = ReaderT (Options, Program) (StateT Machine IO)
+type Eval = ReaderT (Options, Known) (StateT Machine IO)
 
 -- | Create a new application node, and allocate it on the heap
 new_app :: Ptr -> Ptr -> Eval Ptr

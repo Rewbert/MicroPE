@@ -43,7 +43,7 @@ data Known = Known
     , combUnit :: Ptr
     } deriving Show
 
-constInt :: Int -> Program -> Ptr
-constInt i p = case IM.lookup i (intTable $ known p) of
+constInt :: Int -> Known -> Ptr
+constInt i k = case IM.lookup i (intTable k) of
     Just ptr -> ptr
     Nothing  -> error $ "not allocated in the int table: " ++ show i
