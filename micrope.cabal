@@ -27,6 +27,7 @@ executable micrope
       MicroPE.Load.Prelude
       MicroPE.Load
       MicroPE.Options
+      MicroPE.Load.Lex
     -- other-extensions:
     build-depends:    base ^>=4.17.2.1,
                       containers,

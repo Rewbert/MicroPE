@@ -7,9 +7,9 @@ import MicroPE.Heap.Ptr
 data Lit
     = LInt Int
     | LDouble Double
-    | LUStr String       -- ^ UTF-8 encoded string
-    | LPrim String       -- ^ Combinator or other primitive
-    | LForImp String Int -- ^ Foreign import, name and arity
+    | LUStr String   -- ^ UTF-8 encoded string
+    | LPrim String   -- ^ Combinator or other primitive
+    | LForImp String -- ^ Foreign import, name
     deriving (Eq, Ord)
 
 instance Show Lit where
@@ -18,11 +18,11 @@ instance Show Lit where
 -- | Render a literal in the format it is found in the compiler output
 renderLit :: Lit -> String
 renderLit l = case l of
-    LInt i        -> '#' : show i
-    LDouble d     -> '&' : show d
-    LUStr str     -> 'u' : '-' : show str
-    LPrim str     -> str
-    LForImp str _ -> '^' : str
+    LInt i      -> '#' : show i
+    LDouble d   -> '&' : show d
+    LUStr str   -> 'u' : '-' : show str
+    LPrim str   -> str
+    LForImp str -> '^' : str
 
 -- I should enumerate all the combinators here, I guess?
 
