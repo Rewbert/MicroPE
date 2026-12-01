@@ -1,5 +1,7 @@
 module MicroPE.Load.Prelude where
 
+import qualified Data.IntMap as IM
+
 import MicroPE.Heap
 import MicroPE.Node as N
 import MicroPE.Runtime.Program
@@ -14,7 +16,8 @@ allocPrelude (itLow, itHigh) initHeap =
     let (primPtrs, combHeap) = allocMany (map (Lit . LPrim) N.primitives) initHeap
 
         -- Allocate the int table
-        (itPtrs, itHeap) = allocMany (map (Lit . LInt) [itLow .. itHigh]) combHeap
+        constInts = [itLow .. itHigh]
+        (itPtrs, itHeap) = allocMany (map (Lit . LInt) constInts) combHeap
 
         z = lookupPtr (Lit (LPrim "Z")) itHeap
         a = lookupPtr (Lit (LPrim "A")) itHeap -- true
@@ -27,7 +30,7 @@ allocPrelude (itLow, itHigh) initHeap =
 
         -- set up the constant object
         consts = Known
-            { intTable = itPtrs
+            { intTable = IM.fromList $ zip constInts itPtrs
             , MicroPE.Runtime.Program.primitives = primPtrs
             
             , combTrue = a

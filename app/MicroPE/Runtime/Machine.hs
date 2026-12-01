@@ -30,10 +30,18 @@ new_app :: Ptr -> Ptr -> Eval Ptr
 new_app f a = do
     opts <- fst <$> ask
     st <- get
-    let allocator = if optHashCons opts then allocShared else alloc
+    let allocator = if optHashCons opts then allocShared else MicroPE.Heap.alloc
         (ptr, h)  = allocator (App f a) (heap st)
     put $ st { heap = h }
     return ptr
+
+-- | Allocate a node
+alloc :: Node -> Eval Ptr
+alloc n = do
+    st <- get
+    let (p,h) = MicroPE.Heap.alloc n (heap st)
+    put $ st { heap = h }
+    return p
 
 -- | Convenience function to combine update with a (new) application node
 goap :: Ptr -> Ptr -> Ptr -> Eval ()
@@ -74,6 +82,13 @@ followInd ptr = do
         Just (Ind x) -> followInd x
         Just _       -> return ptr
         Nothing      -> error $ "Cell not allocated: " ++ show ptr
+
+mk_int :: Int -> Eval Ptr
+mk_int i = do
+    (opts,consts) <- ask
+    if i >= optITLow opts || i <= optITHigh opts
+        then return $ constInt i consts
+        else MicroPE.Runtime.Machine.alloc (Lit (LInt i))
 
 -- * Helpers
 

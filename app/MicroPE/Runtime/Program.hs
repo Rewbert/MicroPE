@@ -1,6 +1,7 @@
 module MicroPE.Runtime.Program where
 
 import qualified Data.Map as M
+import qualified Data.IntMap as IM
 
 import MicroPE.Heap.Ptr
 
@@ -15,7 +16,7 @@ data Program = Program
 -- returned often. E.g. == returning true or false, will naturally return these constant markers
 -- rather than always allocate a cell for their result.
 data Known = Known
-    { intTable :: [Ptr]
+    { intTable :: IM.IntMap Ptr
 
     , primitives :: [Ptr]
 
@@ -41,3 +42,8 @@ data Known = Known
 
     , combUnit :: Ptr
     } deriving Show
+
+constInt :: Int -> Program -> Ptr
+constInt i p = case IM.lookup i (intTable $ known p) of
+    Just ptr -> ptr
+    Nothing  -> error $ "not allocated in the int table: " ++ show i
