@@ -3,6 +3,7 @@ module MicroPE.Heap (
     Ptr,
     empty,
     lookup,
+    safeLookup,
     lookupPtr,
     follow,
     alloc,
@@ -44,6 +45,11 @@ lookup      :: Ptr -> Heap -> Node
 lookup (Ptr i) h = case IM.lookup i (cells h) of
     Just n  -> n
     Nothing -> error $ "lookup failed: cell" ++ show i ++ " not allocated"
+
+-- | Look up the node located at a particular allocated cell.
+-- Returns Nothing if the cell is not allocated.
+safeLookup :: Ptr -> Heap -> Maybe Node
+safeLookup (Ptr i) h = IM.lookup i (cells h)
 
 -- | Look up the cell in which a primitive node is allocated. Throws an error if
 -- the queried node is an application. You are not really meant to use this, but
@@ -94,6 +100,9 @@ allocManyShared = allocManyGeneric allocShared
 
 -- | Update the contents of a previously allocated cell. The hash consing index is
 -- maintained across the operation.
+--
+-- NOTE: Maybe I can rewrite this to a one-liner, since the only difference is what is done to the index.
+-- The index implements no-ops in the relevant places...
 update :: Ptr -> Node -> Heap -> Heap
 update p@(Ptr i) n h@Heap{ cells = c, apps = apps' } =
     case (n, lookup p h) of

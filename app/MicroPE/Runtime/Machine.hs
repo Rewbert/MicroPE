@@ -2,9 +2,10 @@ module MicroPE.Runtime.Machine where
 
 import Data.List.NonEmpty
 
-import Control.Monad.Trans.State
-import Control.Monad.Trans.Reader
+import Control.Monad.State
+import Control.Monad.Reader
 
+import MicroPE.Node
 import MicroPE.Heap
 import MicroPE.Options
 import MicroPE.Runtime.Program
@@ -23,3 +24,70 @@ data Stats = Stats
     }
 
 type Eval = ReaderT (Options, Program) (StateT Machine IO)
+
+-- | Create a new application node, and allocate it on the heap
+new_app :: Ptr -> Ptr -> Eval Ptr
+new_app f a = do
+    opts <- fst <$> ask
+    st <- get
+    let allocator = if optHashCons opts then allocShared else alloc
+        (ptr, h)  = allocator (App f a) (heap st)
+    put $ st { heap = h }
+    return ptr
+
+-- | Convenience function to combine update with a (new) application node
+goap :: Ptr -> Ptr -> Ptr -> Eval ()
+goap ptr f a = MicroPE.Runtime.Machine.update ptr (App f a)
+
+-- | Update the contents of a heap-allocated cell
+update :: Ptr -> Node -> Eval ()
+update ptr n = modify $ \st -> st { heap = MicroPE.Heap.update ptr n (heap st) }
+
+-- | Fetch the fun component of an application node. Throws an error if the
+-- node is not an application node.
+fun :: Ptr -> Eval Ptr
+fun ptr = fst <$> lookup_app ptr
+
+-- | Fetch the arg component of an application node. Throws an error if the
+-- node is not an application node.
+arg :: Ptr -> Eval Ptr
+arg ptr = snd <$> lookup_app ptr
+
+-- | Set the function component of an application node
+setfun :: Ptr -> Ptr -> Eval ()
+setfun ptr f = update_app ptr $ \(_,a) -> App f a
+
+-- | Set the argument component of an application node
+setarg :: Ptr -> Ptr -> Eval ()
+setarg ptr a = update_app ptr $ \(f,_) -> App f a
+
+-- | Update a cell to be an indirection node
+setind :: Ptr -> Ptr -> Eval ()
+setind ptr x = MicroPE.Runtime.Machine.update ptr (Ind x)
+
+-- | Follow a chain of indirection-nodes until the given pointer does not
+-- point at an indirection
+followInd :: Ptr -> Eval Ptr
+followInd ptr = do
+    st <- get
+    case safeLookup ptr (heap st) of
+        Just (Ind x) -> followInd x
+        Just _       -> return ptr
+        Nothing      -> error $ "Cell not allocated: " ++ show ptr
+
+-- * Helpers
+
+-- | Helper for fun and arg, to factor out common code.
+lookup_app :: Ptr -> Eval (Ptr, Ptr)
+lookup_app ptr = do
+    st <- get
+    case safeLookup ptr (heap st) of
+        Just (App f a) -> return (f, a)
+        Just n         -> error $ "not an application node: " <> show n
+        Nothing        -> error $ "error: cell not allocated: " <> show ptr
+
+-- | Helper for setfun and setarg, to factor out common code
+update_app :: Ptr -> ((Ptr, Ptr) -> Node) -> Eval ()
+update_app ptr f = do
+    new_node <- f <$> lookup_app ptr
+    MicroPE.Runtime.Machine.update ptr new_node
