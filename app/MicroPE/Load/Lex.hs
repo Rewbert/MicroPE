@@ -18,7 +18,8 @@ data Token
     | TLit Lit
     | TEnd
 
--- | The header of a combinator file always lists the combinator format version
+-- | The header of a combinator file always lists the combinator format version,
+-- and the number of labels that the combinator file defines
 lexHeader :: String -> Either String ((String, Int), String)
 lexHeader s =
     let (v, r) = break (== '\n') s
