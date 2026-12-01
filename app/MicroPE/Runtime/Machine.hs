@@ -26,20 +26,21 @@ data Stats = Stats
 type Eval = ReaderT (Options, Known) (StateT Machine IO)
 
 -- | Create a new application node, and allocate it on the heap
+-- Uses the hash-consing aware allocator, if the options say so
 new_app :: Ptr -> Ptr -> Eval Ptr
 new_app f a = do
-    opts <- fst <$> ask
-    st <- get
-    let allocator = if optHashCons opts then allocShared else MicroPE.Heap.alloc
-        (ptr, h)  = allocator (App f a) (heap st)
-    put $ st { heap = h }
-    return ptr
+    hc <- asks (optHashCons . fst)
+    allocWith (if hc then allocShared else MicroPE.Heap.alloc) (App f a)
 
 -- | Allocate a node
 alloc :: Node -> Eval Ptr
-alloc n = do
+alloc = allocWith MicroPE.Heap.alloc
+
+-- | Allocate a node on the heap, with a given allocator
+allocWith :: (Node -> Heap -> (Ptr, Heap)) -> Node -> Eval Ptr
+allocWith allocator n = do
     st <- get
-    let (p,h) = MicroPE.Heap.alloc n (heap st)
+    let (p,h) = allocator n (heap st)
     put $ st { heap = h }
     return p
 
@@ -86,7 +87,7 @@ followInd ptr = do
 mk_int :: Int -> Eval Ptr
 mk_int i = do
     (opts,consts) <- ask
-    if i >= optITLow opts || i <= optITHigh opts
+    if i >= optITLow opts && i <= optITHigh opts
         then return $ constInt i consts
         else MicroPE.Runtime.Machine.alloc (Lit (LInt i))
 

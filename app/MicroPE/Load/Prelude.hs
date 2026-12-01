@@ -1,6 +1,7 @@
 module MicroPE.Load.Prelude where
 
 import qualified Data.IntMap as IM
+import qualified Data.Map as M
 
 import MicroPE.Heap
 import MicroPE.Node as N
@@ -31,7 +32,7 @@ allocPrelude (itLow, itHigh) initHeap =
         -- set up the constant object
         consts = Known
             { intTable = IM.fromList $ zip constInts itPtrs
-            , MicroPE.Runtime.Program.primitives = primPtrs
+            , MicroPE.Runtime.Program.primitives = M.fromList $ zip N.primitives primPtrs
             
             , combTrue = a
             , combFalse = k

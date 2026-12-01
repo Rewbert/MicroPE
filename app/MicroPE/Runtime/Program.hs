@@ -18,7 +18,7 @@ data Program = Program
 data Known = Known
     { intTable :: IM.IntMap Ptr
 
-    , primitives :: [Ptr]
+    , primitives :: M.Map String Ptr
 
     , combTrue  :: Ptr
     , combFalse :: Ptr
@@ -47,3 +47,8 @@ constInt :: Int -> Known -> Ptr
 constInt i k = case IM.lookup i (intTable k) of
     Just ptr -> ptr
     Nothing  -> error $ "not allocated in the int table: " ++ show i
+
+prim :: String -> Known -> Ptr
+prim str k = case M.lookup str (primitives k) of
+    Just ptr -> ptr
+    Nothing -> error $ "unknown primitive: " ++ str
