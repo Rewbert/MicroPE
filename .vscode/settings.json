@@ -1,0 +1,6 @@
+{
+    "haskell.toolchain": {
+        "ghc": "9.4.8",
+        "hls": "2.9.0.1"
+    }
+}
