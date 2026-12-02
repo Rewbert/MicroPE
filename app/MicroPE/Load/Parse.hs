@@ -13,15 +13,17 @@ import MicroPE.Runtime.Program
 import MicroPE.Load.Lex
 
 supportedVersion :: String
-supportedVersion = ""
+supportedVersion = "v7.0"
 
 -- | Top-level parser entry-point
-parseComb :: String -> (Options, Known) -> Machine -> IO (Ptr, Machine)
+parseComb :: String -> (Options, Known) -> Machine -> IO (Ptr, Machine, IM.IntMap Ptr)
 parseComb inp rdst m =
     let rest = checkHeader inp
     in case lexComb rest of
         Left err -> error err
-        Right ts -> runEval (evalParser (parseTokens ts)) rdst m
+        Right ts -> do
+            ((ptr, nameMap), machine) <- runEval (evalParser (parseTokens ts)) rdst m
+            return (ptr, machine, nameMap)
 
 -- | Ensure that the combinator format is of the correct version
 checkHeader :: String -> String
@@ -52,8 +54,8 @@ emptyParserState = ParserState { parsed = []
 type Parse = StateT ParserState Eval
 
 -- | Run the parser, yielding the underlying Eval computation
-evalParser :: Parse a -> Eval a
-evalParser prs = evalStateT prs emptyParserState
+evalParser :: Parse a -> Eval (a, IM.IntMap Ptr)
+evalParser prs = fmap labels <$> runStateT prs emptyParserState
 
 -- | Push a pointer on to the stack
 push :: Ptr -> Parse ()
