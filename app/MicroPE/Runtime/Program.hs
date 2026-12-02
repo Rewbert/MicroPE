@@ -5,11 +5,17 @@ import qualified Data.IntMap as IM
 
 import MicroPE.Heap.Ptr
 
+-- | Program object, which will hold the 'constant' values, and a map that
+-- associates source-level identifiers to graph roots.
 data Program = Program
     { known :: Known            -- ^ Known nodes, allocated just once
     , names :: M.Map String Ptr -- ^ Names which will associate a source-level
                                 --   name with the heap cell at which its root can be found.
     }
+
+-- | Create a fresh Program object
+mkProgram :: Known -> M.Map String Ptr -> Program
+mkProgram = Program
 
 -- | These are nodes that will be allocated and never garbage collected.
 -- They contain the int table, the primitive combinator nodes, and some nodes that will be
@@ -43,11 +49,13 @@ data Known = Known
     , combUnit :: Ptr
     } deriving Show
 
+-- | Fetch a constant Int from the int table
 constInt :: Int -> Known -> Ptr
 constInt i k = case IM.lookup i (intTable k) of
     Just ptr -> ptr
     Nothing  -> error $ "not allocated in the int table: " ++ show i
 
+-- | Fetch the constant primitive node
 prim :: String -> Known -> Ptr
 prim str k = case M.lookup str (primitives k) of
     Just ptr -> ptr

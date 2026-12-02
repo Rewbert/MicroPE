@@ -17,13 +17,29 @@ data Machine = Machine
     , stats  :: Stats          -- ^ Statistics gathered during partial evaluation/reduction
     }
 
+-- | Create a machine state with a given heap
+mkMachine :: Heap -> Machine
+mkMachine h = Machine { heap   = h
+                      , frames = singleton []
+                      , stats  = emptyStats
+                      }
+
 -- | Runtime statistics
 data Stats = Stats
     { numreductions :: Int -- ^ Total number of reductions performed
     -- add more
     }
 
+-- | Fresh statistics object
+emptyStats :: Stats
+emptyStats = Stats { numreductions = 0 }
+
+-- | Eval monad. This is the 'main' monad used by the partial evaluator
 type Eval = ReaderT (Options, Known) (StateT Machine IO)
+
+-- | Run an eval computation, yielding both the result and the resulting machine
+runEval :: Eval a -> (Options, Known) -> Machine -> IO (a, Machine)
+runEval ev rdst m = runStateT (runReaderT ev rdst) m
 
 -- | Create a new application node, and allocate it on the heap
 -- Uses the hash-consing aware allocator, if the options say so
@@ -84,6 +100,7 @@ followInd ptr = do
         Just _       -> return ptr
         Nothing      -> error $ "Cell not allocated: " ++ show ptr
 
+-- | Create an Int node, possibly returning one from the int table
 mk_int :: Int -> Eval Ptr
 mk_int i = do
     (opts,consts) <- ask

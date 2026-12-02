@@ -12,10 +12,10 @@ import MicroPE.Node
 
 -- | Tokens produced by the lexer
 data Token
-    = TApp
-    | TDef Int
-    | TRef Int
-    | TLit Lit
+    = TApp     -- ^ @
+    | TDef Int -- ^ :
+    | TRef Int -- ^ _
+    | TLit Lit -- ^ #, u-, etc
     | TEnd
 
 -- | The header of a combinator file always lists the combinator format version,

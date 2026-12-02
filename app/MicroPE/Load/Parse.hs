@@ -5,11 +5,33 @@ import Control.Monad.State
 
 import qualified Data.IntMap as IM
 
+import MicroPE.Options
 import MicroPE.Heap.Ptr
 import MicroPE.Node
 import MicroPE.Runtime.Machine
 import MicroPE.Runtime.Program
 import MicroPE.Load.Lex
+
+supportedVersion :: String
+supportedVersion = ""
+
+-- | Top-level parser entry-point
+parseComb :: String -> (Options, Known) -> Machine -> IO (Ptr, Machine)
+parseComb inp rdst m =
+    let rest = checkHeader inp
+    in case lexComb rest of
+        Left err -> error err
+        Right ts -> runEval (evalParser (parseTokens ts)) rdst m
+
+-- | Ensure that the combinator format is of the correct version
+checkHeader :: String -> String
+checkHeader inp = case lexHeader inp of
+    Left err -> error err
+    Right ((version, _numLabels), rest) ->
+        if version == supportedVersion
+            then rest
+            else error $ "unsupported combinator format version - expected: "
+                       <> supportedVersion <> " found: " <> version
 
 -- | State used during parsing
 data ParserState = ParserState
@@ -17,11 +39,21 @@ data ParserState = ParserState
   , labels :: IM.IntMap Ptr -- ^ Cells in which labels have been allocated
   }
 
+-- | A fresh parser state
+emptyParserState :: ParserState
+emptyParserState = ParserState { parsed = []
+                               , labels = IM.empty
+                               }
+
 -- | A parser type, that maps identifiers from the combinator file to
 -- the cells in which they've been allocated. It adds a parser state to the
 -- underlying monad that the partial evaluator uses, and populates the heap via
 -- ordinary alloc calls, etc.
 type Parse = StateT ParserState Eval
+
+-- | Run the parser, yielding the underlying Eval computation
+evalParser :: Parse a -> Eval a
+evalParser prs = evalStateT prs emptyParserState
 
 -- | Push a pointer on to the stack
 push :: Ptr -> Parse ()
