@@ -10,7 +10,8 @@ module MicroPE.Heap (
     allocMany,
     allocShared,
     allocManyShared,
-    update
+    update,
+    restrict
 ) where
 
 import Prelude hiding (lookup)
@@ -110,6 +111,13 @@ update p@(Ptr i) n h@Heap{ cells = c, apps = apps' } =
         (_      , n'@(App _ _)) -> h { cells = IM.insert i n c, apps = unindex p n' (apps h) }
         (App _ _, _)            -> h { cells = IM.insert i n c, apps = index p n apps' }
         (_      , _)            -> h { cells = IM.insert i n c }
+
+-- | Restrict the heap to the given set of cells, rewriting each surviving node
+-- with the given function. The hash-consing index is rebuilt from the result.
+restrict :: IS.IntSet -> (Node -> Node) -> Heap -> Heap
+restrict keep f h =
+    let c' = IM.map f (IM.restrictKeys (cells h) keep)
+    in h { cells = c', apps = IM.foldlWithKey' (\hci i n -> index (Ptr i) n hci) IM.empty c' }
 
 -- * Index helpers
 

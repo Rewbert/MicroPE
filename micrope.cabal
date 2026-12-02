@@ -30,6 +30,7 @@ executable micrope
       MicroPE.Load.Lex
       MicroPE.Load.Parse
       MicroPE.Roots
+      MicroPE.GC
     -- other-extensions:
     build-depends:    base ^>=4.17.2.1,
                       containers,

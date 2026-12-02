@@ -29,7 +29,7 @@ allRoots :: Eval [Ptr]
 allRoots = do
     consts <- asks snd
     m <- get
-    return $ nub $ roots consts <> roots m
+    return $ roots consts <> roots m
 
 -- | Create a machine state with a given heap
 mkMachine :: Heap -> Machine
