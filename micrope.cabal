@@ -32,6 +32,9 @@ executable micrope
       MicroPE.Roots
       MicroPE.GC
       MicroPE.Abstract
+      MicroPE.Abstract.Free
+      MicroPE.Abstract.Rules
+      MicroPE.Abstract.View
     -- other-extensions:
     build-depends:    base ^>=4.17.2.1,
                       containers,
