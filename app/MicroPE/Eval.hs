@@ -31,8 +31,35 @@ data IOView
     | Primitive Ptr -- ^ An action to perform (or residualise)
     | Blocked Ptr   -- ^ The root of an action
 
+-- | Top-level IO executor.
 execIO :: Mode -> Ptr -> Eval Outcome
-execIO m p = undefined
+execIO mode action = do
+    view <- exposeAction action
+    case view of
+        Return v    -> return $ Returned v
+        Blocked m   -> return $ Residual m
+        Primitive m -> execute mode m
+
+        Bind m k -> do
+            result <- execIO mode m
+            case result of
+                Returned v -> new_app k v >>= execIO mode
+                Residual r -> do
+                    k' <- specialiseCont k
+                    Residual <$> mkBind r k'
+
+        Then m n -> do
+            result <- execIO mode m
+            case result of
+                Returned _ -> execIO mode n
+                Residual r -> do
+                    n' <- specialiseAction n
+                    Residual <$> mkThen r n'
+
+-- | Actually look at an action and, depending on the mode, either execute it
+-- or partially evaluate it, yielding residual code.
+execute :: Mode -> Ptr -> Eval Outcome
+execute m p = error "<not implemented yet>"
 
 -- | Call the pure reducer, evali, until it encounters an action (or gets stuck)
 exposeAction :: Ptr -> Eval IOView
@@ -51,6 +78,7 @@ ioView h p = case view IS.empty h p of
     Cmb "IO.>>"     :@ m :@ n -> Then (vPtr m) (vPtr n)
     _                         -> Primitive p
 
+-- | Given a pointer to the root of an action, specialise the action
 specialiseAction :: Ptr -> Eval Ptr
 specialiseAction m = do
     result <- execIO Specialise m
@@ -58,6 +86,7 @@ specialiseAction m = do
         Returned v -> mkReturn v
         Residual r -> return r
 
+-- | Given a pointer to a 1-ary IO-monad continuation, apply our trick to it
 specialiseCont :: Ptr -> Eval Ptr
 specialiseCont k = do
     (name, d) <- freshDummy
@@ -65,17 +94,20 @@ specialiseCont k = do
     residual  <- specialiseAction body
     abstract name residual
 
+-- | Build "IO.return @ v"
 mkReturn :: Ptr -> Eval Ptr
 mkReturn v = do
     k <- asks snd
     new_app (prim "IO.return" k) v
 
+-- | Build "IO.>>= m k"
 mkBind :: Ptr -> Ptr -> Eval Ptr
 mkBind m k = do
     kn <- asks snd
     e1 <- new_app (prim "IO.>>=" kn) m
     new_app e1 k
 
+-- | Build "IO.>> m n"
 mkThen :: Ptr -> Ptr -> Eval Ptr
 mkThen m n = do
     k <- asks snd
