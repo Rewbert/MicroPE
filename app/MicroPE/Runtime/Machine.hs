@@ -15,9 +15,10 @@ import MicroPE.Runtime.Program
 
 -- | Mutable state of the partial evaluator
 data Machine = Machine
-    { heap   :: Heap           -- ^ The heap in which we allocate cells
-    , frames :: NE.NonEmpty [Ptr] -- ^ Stack frames, with the current one at the head of the list
-    , stats  :: Stats          -- ^ Statistics gathered during partial evaluation/reduction
+    { heap    :: Heap              -- ^ The heap in which we allocate cells
+    , frames  :: NE.NonEmpty [Ptr] -- ^ Stack frames, with the current one at the head of the list
+    , stats   :: Stats             -- ^ Statistics gathered during partial evaluation/reduction
+    , counter :: Int               -- ^ Fresh name supply
     }
 
 -- | The roots to preserve during GC are those that we find along the stack(s)
@@ -33,9 +34,10 @@ allRoots = do
 
 -- | Create a machine state with a given heap
 mkMachine :: Heap -> Machine
-mkMachine h = Machine { heap   = h
-                      , frames = NE.singleton []
-                      , stats  = emptyStats
+mkMachine h = Machine { heap    = h
+                      , frames  = NE.singleton []
+                      , stats   = emptyStats
+                      , counter = 0
                       }
 
 -- | Runtime statistics
@@ -121,6 +123,20 @@ mk_int i = do
     if i >= optITLow opts && i <= optITHigh opts
         then return $ constInt i consts
         else MicroPE.Runtime.Machine.alloc (Lit (LInt i))
+
+-- | Allocate a dummy node and return a pointer to it, and its name
+freshDummy :: Eval (String, Ptr)
+freshDummy = do
+    n <- freshName
+    p <- MicroPE.Runtime.Machine.alloc (Dummy n)
+    return (n, p)
+
+-- | Generate a fresh name to use for a dummy node
+freshName :: Eval String
+freshName = do
+    st <- get
+    put $ st { counter = counter st + 1 }
+    return $ "d-" <> show (counter st)
 
 -- * Helpers
 

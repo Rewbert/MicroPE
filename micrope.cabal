@@ -35,6 +35,7 @@ executable micrope
       MicroPE.Abstract.Free
       MicroPE.Abstract.Rules
       MicroPE.Abstract.View
+      MicroPE.Eval
     -- other-extensions:
     build-depends:    base ^>=4.17.2.1,
                       containers,
