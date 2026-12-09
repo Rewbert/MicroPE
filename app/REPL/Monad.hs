@@ -12,6 +12,12 @@ data REPLSt = REPLSt
     , root        :: Ptr              -- ^ The root of the entire program
     }
 
+-- | Return all the roots that the REPL needs to preserve while
+-- garbage collecting
+replRoots :: REPLSt -> [Ptr]
+replRoots REPLSt{ definitions = ds, root = r } =
+    r : M.elems ds
+
 -- | Create an initial REPL state
 newREPLSt :: Ptr -> M.Map String Ptr -> REPLSt
 newREPLSt programRoot names =

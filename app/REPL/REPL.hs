@@ -13,7 +13,8 @@ import REPL.Commands
 repl :: REPL ()
 repl = do
     cmd <- nextCommand
-    liftIO $ print cmd
+    os <- handleCommand cmd
+    mapM_ (liftIO . putStrLn . showREPLOutput) os
     repl
 
 nextCommand :: REPL Command
