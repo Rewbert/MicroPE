@@ -36,6 +36,8 @@ executable micrope
       MicroPE.Abstract.Rules
       MicroPE.Abstract.View
       MicroPE.Eval
+      REPL.Monad
+      REPL.REPL
     -- other-extensions:
     build-depends:    base ^>=4.17.2.1,
                       containers,
