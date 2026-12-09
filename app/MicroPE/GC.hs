@@ -1,4 +1,4 @@
-module MicroPE.GC (gc, collect, live) where
+module MicroPE.GC (gcWithAdditionalRoots, gc, collect, live) where
 
 import Control.Monad.State
 import qualified Data.IntSet as IS
@@ -9,11 +9,16 @@ import MicroPE.Heap.Ptr
 import MicroPE.Node
 import MicroPE.Runtime.Machine
 
+-- | Collect garbage, retaining everything reachable from the given root set, as well
+-- as from the machine and program components.
+gcWithAdditionalRoots :: [Ptr] -> Eval ()
+gcWithAdditionalRoots additional = do
+  rs <- allRoots
+  modify $ \m -> m { heap = collect (additional ++ rs) (heap m) }
+
 -- | Collect garbage, retaining everything reachable from the machine and program roots
 gc :: Eval ()
-gc = do
-    rs <- allRoots
-    modify $ \m -> m { heap = collect rs (heap m) }
+gc = gcWithAdditionalRoots []
 
 -- | Remove all cells not reachable from the given roots. Indirections are
 -- short-circuited, and only survive if they are roots themselves.
