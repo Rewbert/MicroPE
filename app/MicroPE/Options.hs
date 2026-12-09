@@ -13,6 +13,8 @@ data Options = Options
     , optITHigh   :: Int -- ^ High bound for the int table
 
     , optInput    :: FilePath -- ^ Path to the input file to partially evaluate
+    , optNameFile :: FilePath -- ^ Path to the .names file that associates the combinator
+                              -- labels in the input files to their readable names
     } deriving Show
 
 optionsP :: Parser Options
@@ -34,8 +36,13 @@ optionsP = Options
           <> showDefault
           <> value 255
           <> help "High bound for the int table of constant int nodes")
-    <*> strArgument
-          (  metavar "FILE"
+    <*> strOption
+          (  long "program"
+          <> metavar "FILE"
+          <> help "Program to partially evaluate" )
+    <*> strOption
+          (  long "names"
+          <> metavar "FILE"
           <> help "Program to partially evaluate" )
 
 -- TODO there should be some checks here, e.g. verifying the bounds of the int table

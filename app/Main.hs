@@ -1,6 +1,5 @@
 module Main (main) where
 
-import MicroPE.Heap as H
 import MicroPE.Options
 import MicroPE.Load
 

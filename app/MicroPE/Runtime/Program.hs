@@ -6,12 +6,9 @@ import qualified Data.IntMap as IM
 import MicroPE.Heap.Ptr
 import MicroPE.Roots
 
--- | Program object, which will hold the 'constant' values, and a map that
--- associates source-level identifiers to graph roots.
+-- | Program object holding the constant values.
 data Program = Program
-    { known :: Known            -- ^ Known nodes, allocated just once
-    , names :: M.Map String Ptr -- ^ Names which will associate a source-level
-                                --   name with the heap cell at which its root can be found.
+    { known :: Known -- ^ Known nodes, allocated just once
     }
 
 -- | The roots to preserve during GC are the constants
@@ -19,7 +16,7 @@ instance Roots Program where
     roots p = roots (known p)
 
 -- | Create a fresh Program object
-mkProgram :: Known -> M.Map String Ptr -> Program
+mkProgram :: Known -> Program
 mkProgram = Program
 
 -- | These are nodes that will be allocated and never garbage collected.

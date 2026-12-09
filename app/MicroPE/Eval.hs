@@ -34,8 +34,8 @@ data IOView
 -- | Top-level IO executor.
 execIO :: Mode -> Ptr -> Eval Outcome
 execIO mode action = do
-    view <- exposeAction action
-    case view of
+    aView <- exposeAction action
+    case aView of
         Return v    -> return $ Returned v
         Blocked m   -> return $ Residual m
         Primitive m -> execute mode m
