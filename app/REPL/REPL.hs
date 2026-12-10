@@ -1,7 +1,9 @@
 module REPL.REPL (repl, module REPL.Monad) where
 
 import Control.Monad.IO.Class
-import Control.Monad.State (lift)
+import Control.Monad.State (gets, lift)
+import Data.List (isPrefixOf)
+import qualified Data.Map as M
 import System.Console.Haskeline
 
 import REPL.Commands
@@ -12,8 +14,36 @@ import REPL.Present
 
 -- | The main REPL
 repl :: REPL ()
-repl = runInputT defaultSettings loop
+repl = runInputT settings loop
 
+-- | Settings for the Haskeline monad, configured so that we can get some
+-- help with auto completion
+settings :: Settings REPL
+settings = (defaultSettings :: Settings REPL)
+    { complete = completeWordWithPrev Nothing " \t" completeInput
+    }
+
+-- | Haskeline calls this function with the 'state' of the prompt, which is the
+-- line of input, and the location of the cursor. The first input string is what's
+-- left of the cursor, reversed, and the second string is what is to the right of
+-- the cursor. I assume the first string is reversed so that modifications close to
+-- the cursor can be done faster, but it matters not to me.
+completeInput :: String -> String -> REPL [Completion]
+completeInput left word = do
+    names <- gets (M.keys . definitions)
+    let references = ["@root", "@result"] ++ names
+
+        -- based on what is to the left of the cursor, propose items that can follow
+        candidates = case words (reverse left) of
+            []                       -> ["size", "execio", "gc", "quit", ":q"]
+            ["size"]                 -> references
+            ["execio"]               -> ["run", "specialise"]
+            ["execio", "run"]        -> references
+            ["execio", "specialise"] -> references
+            _                        -> []
+    return $ map simpleCompletion $ filter (isPrefixOf word) candidates
+
+-- | Loop. Read a command and run it, before looping again.
 loop :: InputT REPL ()
 loop = do
     cmd <- nextCommand
