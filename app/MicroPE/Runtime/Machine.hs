@@ -2,7 +2,6 @@
 module MicroPE.Runtime.Machine where
 
 import Data.List
-import qualified Data.List.NonEmpty as NE
 
 import Control.Monad.State
 import Control.Monad.Reader
@@ -16,14 +15,14 @@ import MicroPE.Runtime.Program
 -- | Mutable state of the partial evaluator
 data Machine = Machine
     { heap    :: Heap              -- ^ The heap in which we allocate cells
-    , frames  :: NE.NonEmpty [Ptr] -- ^ Stack frames, with the current one at the head of the list
+    , frames  :: [[Ptr]]           -- ^ Stack frames, with the current one at the head of the list
     , stats   :: Stats             -- ^ Statistics gathered during partial evaluation/reduction
     , counter :: Int               -- ^ Fresh name supply
     }
 
 -- | The roots to preserve during GC are those that we find along the stack(s)
 instance Roots Machine where
-    roots m = nub $ concat $ NE.toList $ frames m
+    roots m = nub $ concat $ frames m
 
 -- | Get all the roots for garbage collection
 allRoots :: Eval [Ptr]
@@ -35,7 +34,7 @@ allRoots = do
 -- | Create a machine state with a given heap
 mkMachine :: Heap -> Machine
 mkMachine h = Machine { heap    = h
-                      , frames  = NE.singleton []
+                      , frames  = []
                       , stats   = emptyStats
                       , counter = 0
                       }
