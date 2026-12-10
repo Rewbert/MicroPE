@@ -12,6 +12,7 @@ import qualified Data.IntMap.Strict as IM
 import qualified Data.IntSet as IS
 
 import MicroPE.Heap.Ptr
+import MicroPE.ArrayHeap.Ptr
 import MicroPE.Roots
 
 -- | Arrays contain pointers into the graph heap.
@@ -28,32 +29,32 @@ empty :: ArrayHeap
 empty = ArrayHeap IM.empty 0
 
 -- | Allocate an array with each element pointing to the initial value.
-alloc :: Int -> Ptr -> ArrayHeap -> (Int, ArrayHeap)
+alloc :: Int -> Ptr -> ArrayHeap -> (ArrayPtr, ArrayHeap)
 alloc size initial h
     | size < 0 = error "A.alloc: negative size"
     | otherwise =
         let i = next h
             xs = IM.fromAscList [(ix, initial) | ix <- [0 .. size - 1]]
-        in (i, h { arrays = IM.insert i xs (arrays h), next = i + 1 })
+        in (ArrayPtr i, h { arrays = IM.insert i xs (arrays h), next = i + 1 })
 
 -- | Get the elements of an allocated array.
-elements :: Int -> ArrayHeap -> IM.IntMap Ptr
-elements i h = case IM.lookup i (arrays h) of
+elements :: ArrayPtr -> ArrayHeap -> IM.IntMap Ptr
+elements (ArrayPtr i) h = case IM.lookup i (arrays h) of
     Just xs -> xs
     Nothing -> error $ "array not allocated: " <> show i
 
 -- | readAt arrayPtr index arrayHeap
 -- Read the cell at location index from array arrayPtr
-readAt :: Int -> Int -> ArrayHeap -> Ptr
+readAt :: ArrayPtr -> Int -> ArrayHeap -> Ptr
 readAt i ix h = case IM.lookup ix (elements i h) of
     Just p  -> p
     Nothing -> error "A.read: index out of bounds"
 
 -- | writeAt arrayPtr index ptr arrayHeap
 -- | Write ptr to the array arrayPtr, at location index
-writeAt :: Int -> Int -> Ptr -> ArrayHeap -> ArrayHeap
-writeAt i ix p h =
-    let xs = elements i h
+writeAt :: ArrayPtr -> Int -> Ptr -> ArrayHeap -> ArrayHeap
+writeAt a@(ArrayPtr i) ix p h =
+    let xs = elements a h
     in if IM.member ix xs
        then h { arrays = IM.insert i (IM.insert ix p xs) (arrays h) }
        else error "A.write: index out of bounds"

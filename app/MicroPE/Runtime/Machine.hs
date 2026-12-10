@@ -10,6 +10,7 @@ import MicroPE.Roots
 import MicroPE.Node
 import MicroPE.Heap
 import qualified MicroPE.ArrayHeap as AH
+import MicroPE.ArrayHeap.Ptr
 import MicroPE.Options
 import MicroPE.Runtime.Program
 
@@ -69,6 +70,21 @@ new_app f a = do
 -- | Allocate a node
 alloc :: Node -> Eval Ptr
 alloc = allocWith MicroPE.Heap.alloc
+
+-- | Allocate an array and its graph node.
+allocArray :: Int -> Ptr -> Eval Ptr
+allocArray len initial = do
+    st <- get
+    let (i, ah) = AH.alloc len initial (arrayHeap st)
+    put $ st { arrayHeap = ah }
+    MicroPE.Runtime.Machine.alloc (Array i)
+
+readArray :: ArrayPtr -> Int -> Eval Ptr
+readArray i ix = gets (AH.readAt i ix . arrayHeap)
+
+writeArray :: ArrayPtr -> Int -> Ptr -> Eval ()
+writeArray i ix p =
+    modify $ \st -> st { arrayHeap = AH.writeAt i ix p (arrayHeap st) }
 
 -- | Allocate a node on the heap, with a given allocator
 allocWith :: (Node -> Heap -> (Ptr, Heap)) -> Node -> Eval Ptr
