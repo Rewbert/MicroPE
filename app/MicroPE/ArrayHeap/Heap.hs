@@ -1,4 +1,4 @@
-module MicroPE.ArrayHeap
+module MicroPE.ArrayHeap.Heap
     ( ArrayHeap
     , empty
     , alloc

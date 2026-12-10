@@ -9,7 +9,7 @@ import Control.Monad.Reader
 import MicroPE.Roots
 import MicroPE.Node
 import MicroPE.Heap
-import qualified MicroPE.ArrayHeap as AH
+import qualified MicroPE.ArrayHeap.Heap as AH
 import MicroPE.ArrayHeap.Ptr
 import MicroPE.Options
 import MicroPE.Runtime.Program
