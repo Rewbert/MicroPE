@@ -446,6 +446,8 @@ scalarPrimitive name = case name of
     "/="   -> compareInt (/=)
     "<"    -> compareInt (<)
     "<="   -> compareInt (<=)
+    ">"    -> compareInt (>)
+    ">="   -> compareInt (>=)
     "icmp" -> orderingInt compare
     "f+"   -> binaryDouble (+)
     "f-"   -> binaryDouble (-)
