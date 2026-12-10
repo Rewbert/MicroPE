@@ -2,6 +2,8 @@ module MicroPE.ArrayHeap.Heap
     ( ArrayHeap
     , empty
     , alloc
+    , copy
+    , size
     , elements
     , readAt
     , writeAt
@@ -30,11 +32,11 @@ empty = ArrayHeap IM.empty 0
 
 -- | Allocate an array with each element pointing to the initial value.
 alloc :: Int -> Ptr -> ArrayHeap -> (ArrayPtr, ArrayHeap)
-alloc size initial h
-    | size < 0 = error "A.alloc: negative size"
+alloc len initial h
+    | len < 0 = error "A.alloc: negative size"
     | otherwise =
         let i = next h
-            xs = IM.fromAscList [(ix, initial) | ix <- [0 .. size - 1]]
+            xs = IM.fromAscList [(ix, initial) | ix <- [0 .. len - 1]]
         in (ArrayPtr i, h { arrays = IM.insert i xs (arrays h), next = i + 1 })
 
 -- | Get the elements of an allocated array.
@@ -42,6 +44,17 @@ elements :: ArrayPtr -> ArrayHeap -> IM.IntMap Ptr
 elements (ArrayPtr i) h = case IM.lookup i (arrays h) of
     Just xs -> xs
     Nothing -> error $ "array not allocated: " <> show i
+
+-- | Copy an array, sharing its element pointers.
+copy :: ArrayPtr -> ArrayHeap -> (ArrayPtr, ArrayHeap)
+copy source h =
+    let xs = elements source h
+        i = next h
+    in (ArrayPtr i, h { arrays = IM.insert i xs (arrays h), next = i + 1 })
+
+-- | Return the number of elements in an array.
+size :: ArrayPtr -> ArrayHeap -> Int
+size a = IM.size . elements a
 
 -- | readAt arrayPtr index arrayHeap
 -- Read the cell at location index from array arrayPtr

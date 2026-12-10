@@ -2,6 +2,7 @@
 module MicroPE.Node where
 
 import MicroPE.Heap.Ptr
+import MicroPE.ArrayHeap.Ptr
 
 -- | Literals
 data Lit
@@ -31,7 +32,7 @@ renderLit l = case l of
 data Node
     = App Ptr Ptr
     | Ind Ptr
-    | Array Int
+    | Array ArrayPtr
     | Lit Lit
     | Dummy String
     deriving (Eq)
@@ -43,7 +44,7 @@ renderNode :: Node -> String
 renderNode n = case n of
     App (Ptr i) (Ptr j) -> concat [show i, "@", show j]
     Ind (Ptr i)         -> concat ["*", show i]
-    Array i             -> concat ["<array>", show i]
+    Array (ArrayPtr i)  -> concat ["<array>", show i]
     Lit l               -> renderLit l
     Dummy d             -> concat ["dummy-", d]
 

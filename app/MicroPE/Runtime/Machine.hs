@@ -82,6 +82,16 @@ allocArray len initial = do
 readArray :: ArrayPtr -> Int -> Eval Ptr
 readArray i ix = gets (AH.readAt i ix . arrayHeap)
 
+copyArray :: ArrayPtr -> Eval Ptr
+copyArray source = do
+    st <- get
+    let (i, ah) = AH.copy source (arrayHeap st)
+    put $ st { arrayHeap = ah }
+    MicroPE.Runtime.Machine.alloc (Array i)
+
+arraySize :: ArrayPtr -> Eval Int
+arraySize a = gets (AH.size a . arrayHeap)
+
 writeArray :: ArrayPtr -> Int -> Ptr -> Eval ()
 writeArray i ix p =
     modify $ \st -> st { arrayHeap = AH.writeAt i ix p (arrayHeap st) }

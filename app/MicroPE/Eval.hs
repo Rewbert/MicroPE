@@ -5,6 +5,7 @@ import Control.Monad.State
 import qualified Data.IntSet as IS
 
 import MicroPE.Heap.Ptr
+import MicroPE.ArrayHeap.Ptr
 import MicroPE.Heap
 import MicroPE.Node
 import MicroPE.Runtime.Program
@@ -29,8 +30,30 @@ data IOView
     = Return Ptr    -- ^ IO.return
     | Bind Ptr Ptr  -- ^ IO.>>=
     | Then Ptr Ptr  -- ^ IO.>>
-    | Primitive Ptr -- ^ An action to perform (or residualise)
+    | Primitive Ptr Action -- ^ Original action and its view
     | Blocked Ptr   -- ^ The root of an action
+
+-- | Actions that the executor needs to consider (either for execution or
+-- for clever residualisation)
+-- NOTE: These are all in some sense effectful operations that should be considered
+-- as IO operations. They are handled by execIO, effectively, and not in evali, the
+-- evaluator.
+data Action
+    = ArrayAction ArrayAction
+    | UnknownAction
+
+-- | Actions that can be performed on arrays.
+-- NOTE: The first Ptr to every constructor is a pointer to the array. Once it has
+-- been reduced, an ArrayPtr is returned.
+data ArrayAction
+    = Alloc Ptr Ptr     -- ^ Allocate an array, first ptr = length, second = initial element
+    | Copy Ptr          -- ^ Copy an array
+    | Size Ptr          -- ^ Compute the size of an array
+    | Read Ptr Ptr      -- ^ Read an element off an array. The first ptr is
+                        -- a pointer to the array, whereas the second computes
+                        -- an int, the index at which to read the array.
+    | Write Ptr Ptr Ptr -- ^ Write a value to an array. First ptr is the array, second is the index
+                        -- and the last is a ptr to the new value to write to the cell.
 
 -- | Top-level IO executor.
 execIO :: Mode -> Ptr -> Eval Outcome
@@ -39,7 +62,7 @@ execIO mode action = do
     case aView of
         Return v    -> return $ Returned v
         Blocked m   -> return $ Residual m
-        Primitive m -> execute mode m
+        Primitive m a -> execute mode m a
 
         Bind m k -> do
             result <- execIO mode m
@@ -59,8 +82,54 @@ execIO mode action = do
 
 -- | Actually look at an action and, depending on the mode, either execute it
 -- or partially evaluate it, yielding residual code.
-execute :: Mode -> Ptr -> Eval Outcome
-execute m p = error "<not implemented yet>"
+execute :: Mode -> Ptr -> Action -> Eval Outcome
+execute Specialise _ _ = error "specialisation of primitive actions is not implemented"
+execute Run p (ArrayAction a) = executeArray p a
+execute Run _ UnknownAction = error "unsupported or malformed IO action"
+
+-- | Execute an array action, retaining its original pointer if blocked.
+executeArray :: Ptr -> ArrayAction -> Eval Outcome
+executeArray p action =
+    case action of
+        Alloc len initial -> do
+            n <- evalInt len
+            case n of
+                Nothing -> return $ Residual p
+                Just n' -> Returned <$> allocArray n' initial
+
+        Copy array -> do
+            a <- evalArray array
+            case a of
+                Nothing -> return $ Residual p
+                Just a' -> Returned <$> copyArray a'
+
+        Size array -> do
+            a <- evalArray array
+            case a of
+                Nothing -> return $ Residual p
+                Just a' -> Returned <$> (arraySize a' >>= mk_int)
+
+        Read array index -> do
+            ix <- evalInt index
+            case ix of
+                Nothing -> return $ Residual p
+                Just ix' -> do
+                    a <- evalArray array
+                    case a of
+                        Nothing -> return $ Residual p
+                        Just a' -> Returned <$> readArray a' ix'
+
+        Write array index value -> do
+            ix <- evalInt index
+            case ix of
+                Nothing -> return $ Residual p
+                Just ix' -> do
+                    a <- evalArray array
+                    case a of
+                        Nothing -> return $ Residual p
+                        Just a' -> do
+                            writeArray a' ix' value
+                            Returned . combUnit <$> asks snd
 
 -- | Call the pure reducer, evali, until it encounters an action (or gets stuck)
 exposeAction :: Ptr -> Eval IOView
@@ -77,7 +146,18 @@ ioView h p = case view IS.empty h p of
     Cmb "IO.return" :@ x      -> Return (vPtr x)
     Cmb "IO.>>="    :@ m :@ k -> Bind (vPtr m) (vPtr k)
     Cmb "IO.>>"     :@ m :@ n -> Then (vPtr m) (vPtr n)
-    _                         -> Primitive p
+    v                         -> Primitive p (actionView v)
+
+-- | Classify a primitive action without evaluating its arguments.
+actionView :: V -> Action
+actionView v = case v of
+    Cmb "A.alloc" :@ len :@ initial -> ArrayAction (Alloc (vPtr len) (vPtr initial))
+    Cmb "A.copy"  :@ array -> ArrayAction (Copy (vPtr array))
+    Cmb "A.size"  :@ array -> ArrayAction (Size (vPtr array))
+    Cmb "A.read"  :@ array :@ index -> ArrayAction (Read (vPtr array) (vPtr index))
+    Cmb "A.write" :@ array :@ index :@ value ->
+        ArrayAction (Write (vPtr array) (vPtr index) (vPtr value))
+    _ -> UnknownAction
 
 -- | Given a pointer to the root of an action, specialise the action
 specialiseAction :: Ptr -> Eval Ptr
@@ -172,15 +252,34 @@ reduce p = do
             push p
             reduce f
         Lit (LPrim name) ->
+            -- is the primitive an operation that the reducer should perform?
             case operation name of
                 Just op -> apply p op
-                Nothing -> error $ "unsupported primitive: " <> name
+                -- the reducer should not perform an operation, so instead inspect
+                -- whether it is an action that the executor should execute.
+                Nothing
+                    | name `elem` actionHeads -> do
+                        spine <- currentFrame
+                        return $ WHNF (outermost (p : spine))
+                    | otherwise -> error $ "unsupported primitive: " <> name
         Dummy _ -> return Stuck
         _ -> do
             spine <- currentFrame
             if null spine
                 then return $ WHNF p
                 else error "applied a non-function value"
+
+-- | Primitives whose applications represent IO actions.
+actionHeads :: [String]
+actionHeads = [ "IO.return"
+              , "IO.>>="
+              , "IO.>>"
+              , "A.alloc"
+              , "A.copy"
+              , "A.size"
+              , "A.read"
+              , "A.write"
+              ]
 
 -- | A rewrite rule that handling a primitive combinator should implement
 type Rewrite = Ptr -> [Ptr] -> Eval ()
@@ -277,6 +376,18 @@ evalInt p = do
             case node of
                 Lit (LInt n) -> return (Just n)
                 _ -> error "expected an integer"
+
+-- | Decode an array identifier.
+evalArray :: Decoder ArrayPtr
+evalArray p = do
+    result <- evali p
+    case result of
+        Stuck -> return Nothing
+        WHNF q -> do
+            node <- gets (MicroPE.Heap.lookup q . heap)
+            case node of
+                Array i -> return (Just i)
+                _ -> error "expected an array"
 
 -- | Decode a Double
 evalDouble :: Decoder Double
