@@ -172,8 +172,8 @@ reduce p = do
             push p
             reduce f
         Lit (LPrim name) ->
-            case combinator name of
-                Just (arity, rewrite) -> apply p arity rewrite
+            case operation name of
+                Just op -> apply p op
                 Nothing -> error $ "unsupported primitive: " <> name
         Dummy _ -> return Stuck
         _ -> do
@@ -185,21 +185,164 @@ reduce p = do
 -- | A rewrite rule that handling a primitive combinator should implement
 type Rewrite = Ptr -> [Ptr] -> Eval ()
 
+-- | Result of reducing a primitive
+data PrimitiveResult
+    = Computed Ptr     -- ^ A result was computed
+    | PrimitiveBlocked -- ^ Reduction was blocked due to dynamic information
+
+-- | A primitive-evaluator takes a spine, and returns a PrimitiveResult
+type Primitive = [Ptr] -> Eval PrimitiveResult
+
+-- | Operations to perform
+data Operation
+    = Combinator Int Rewrite -- ^ A combinator to reduce, the arity and the rewrite to apply
+    | Scalar Int Primitive   -- ^ A primitive to reduce, its arity and the primitive handler
+
+-- | Return the arity of an operation
+arity :: Operation -> Int
+arity (Combinator n _) = n
+arity (Scalar n _) = n
+
 -- | Consume a saturated redex, or return the partial application.
-apply :: Ptr -> Int -> Rewrite -> Eval HeadResult
-apply headPtr arity rewrite = do
+apply :: Ptr -> Operation -> Eval HeadResult
+apply headPtr op = do
     spine <- currentFrame
-    case splitAt arity spine of
+    case splitAt (arity op) spine of
         (apps, rest)
-            | length apps == arity -> do
+            | length apps == arity op -> do
                 args <- mapM arg apps
-                let redex = last apps -- the 'topmost' application node of the
-                                      -- current combinator to reduce
-                rewrite redex args    -- apply the rule, which overwrites redex
-                                      -- with the result
-                putFrame rest
-                reduce redex -- recurse with the new result
+                let redex = last apps
+                case op of
+                    Combinator _ rewrite -> do
+                        rewrite redex args
+                        putFrame rest
+                        reduce redex
+                    Scalar _ primitive -> do
+                        result <- primitive args
+                        case result of
+                            PrimitiveBlocked -> return Stuck
+                            Computed p -> do
+                                setind redex p
+                                putFrame rest
+                                reduce redex
         _ -> return $ WHNF (outermost (headPtr:spine))
+
+-- | Given the name of a primitive combinator, return the Operation
+operation :: String -> Maybe Operation
+operation name = case combinator name of
+    Just (n, rewrite) -> Just (Combinator n rewrite)
+    Nothing -> scalarPrimitive name
+
+-- | A Decoder takes a pointer to a graph and _might_ return a value.
+-- If Nothing is returned, the a could not be computed due to reliance od
+-- dynamic information.
+-- A Decoder will evaluate the graph at the Ptr, and retrieve the a underneath.
+type Decoder a = Ptr -> Eval (Maybe a)
+
+-- | Given a value, encode it into the graph. Always succeeds.
+type Encoder a = a -> Eval Ptr
+
+-- | Unary primitives
+unary :: Decoder a -> Encoder b -> (a -> b) -> Primitive
+unary decode encode f [x] = do
+    mx <- decode x
+    case mx of
+        Nothing -> return PrimitiveBlocked
+        Just x' -> Computed <$> encode (f x')
+unary _ _ _ _ = error "invalid arguments to unary primitive"
+
+-- | Binary primitives
+binaryRightFirst :: Decoder a -> Decoder b -> Encoder c -> (a -> b -> c) -> Primitive
+binaryRightFirst decodeX decodeY encode f [x, y] = do
+    my <- decodeY y
+    case my of
+        Nothing -> return PrimitiveBlocked
+        Just y' -> do
+            mx <- decodeX x
+            case mx of
+                Nothing -> return PrimitiveBlocked
+                Just x' -> Computed <$> encode (f x' y')
+binaryRightFirst _ _ _ _ _ = error "invalid arguments to binary primitive"
+
+-- ** Decoders
+
+-- | Decode an Int
+evalInt :: Decoder Int
+evalInt p = do
+    result <- evali p
+    case result of
+        Stuck -> return Nothing
+        WHNF q -> do
+            node <- gets (MicroPE.Heap.lookup q . heap)
+            case node of
+                Lit (LInt n) -> return (Just n)
+                _ -> error "expected an integer"
+
+-- | Decode a Double
+evalDouble :: Decoder Double
+evalDouble p = do
+    result <- evali p
+    case result of
+        Stuck -> return Nothing
+        WHNF q -> do
+            node <- gets (MicroPE.Heap.lookup q . heap)
+            case node of
+                Lit (LDouble n) -> return (Just n)
+                _ -> error "expected a double"
+
+-- ** Encoders
+
+-- | Encode a double
+encodeDouble :: Encoder Double
+encodeDouble = MicroPE.Runtime.Machine.alloc . Lit . LDouble
+
+-- | Encode a Bool, by referring to constant allocated A or K
+encodeBool :: Encoder Bool
+encodeBool b = do
+    consts <- asks snd
+    return $ if b then combTrue consts else combFalse consts
+
+-- | Encode an Ordering, by referring to constant allocated LT, EQ, GT
+encodeOrdering :: Encoder Ordering
+encodeOrdering ordering = do
+    consts <- asks snd
+    return $ case ordering of
+        LT -> combLT consts
+        EQ -> combEQ consts
+        GT -> combGT consts
+
+-- ** Scalar Primitive map
+
+scalarPrimitive :: String -> Maybe Operation
+scalarPrimitive name = case name of
+    "+"    -> binaryInt (+)
+    "-"    -> binaryInt (-)
+    "*"    -> binaryInt (*)
+    "neg"  -> unaryInt negate
+    "=="   -> compareInt (==)
+    "/="   -> compareInt (/=)
+    "<"    -> compareInt (<)
+    "<="   -> compareInt (<=)
+    "icmp" -> orderingInt compare
+    "f+"   -> binaryDouble (+)
+    "f-"   -> binaryDouble (-)
+    "f*"   -> binaryDouble (*)
+    "f/"   -> binaryDouble (/)
+    "fneg" -> unaryDouble negate
+    "f=="  -> compareDouble (==)
+    "f<"   -> compareDouble (<)
+    "itof" -> Just $ Scalar 1 $ unary evalInt encodeDouble fromIntegral
+    _      -> Nothing
+  where
+    unaryInt f      = Just $ Scalar 1 $ unary evalInt mk_int f
+    binaryInt f     = Just $ Scalar 2 $ binaryRightFirst evalInt evalInt mk_int f
+    compareInt f    = Just $ Scalar 2 $ binaryRightFirst evalInt evalInt encodeBool f
+    orderingInt f   = Just $ Scalar 2 $ binaryRightFirst evalInt evalInt encodeOrdering f
+    unaryDouble f   = Just $ Scalar 1 $ unary evalDouble encodeDouble f
+    binaryDouble f  = Just $ Scalar 2 $ binaryRightFirst evalDouble evalDouble encodeDouble f
+    compareDouble f = Just $ Scalar 2 $ binaryRightFirst evalDouble evalDouble encodeBool f
+
+-- ** Combinator Primitive map
 
 -- | A mapping of a combinator to a tuple of its arity and rewrite handlers
 combinator :: String -> Maybe (Int, Rewrite)
