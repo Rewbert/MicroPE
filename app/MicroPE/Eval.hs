@@ -83,13 +83,16 @@ execIO mode action = do
 -- | Actually look at an action and, depending on the mode, either execute it
 -- or partially evaluate it, yielding residual code.
 execute :: Mode -> Ptr -> Action -> Eval Outcome
-execute Specialise _ _ = error "specialisation of primitive actions is not implemented"
-execute Run p (ArrayAction a) = executeArray p a
+execute mode p (ArrayAction a) = executeArray mode p a
+execute Specialise _ UnknownAction = error "specialisation of unknown primitive actions is not implemented"
 execute Run _ UnknownAction = error "unsupported or malformed IO action"
 
 -- | Execute an array action, retaining its original pointer if blocked.
-executeArray :: Ptr -> ArrayAction -> Eval Outcome
-executeArray p action =
+executeArray :: Mode -> Ptr -> ArrayAction -> Eval Outcome
+executeArray Specialise p action = do
+    mapM_ evali (arrayArguments action)
+    return $ Residual p
+executeArray Run p action =
     case action of
         Alloc len initial -> do
             n <- evalInt len
@@ -130,6 +133,15 @@ executeArray p action =
                         Just a' -> do
                             writeArray a' ix' value
                             Returned . combUnit <$> asks snd
+
+-- | Argument pointers in the order they are specialised.
+arrayArguments :: ArrayAction -> [Ptr]
+arrayArguments action = case action of
+    Alloc len initial     -> [len, initial]
+    Copy array            -> [array]
+    Size array            -> [array]
+    Read array index      -> [index, array]
+    Write array index val -> [index, array, val]
 
 -- | Call the pure reducer, evali, until it encounters an action (or gets stuck)
 exposeAction :: Ptr -> Eval IOView
