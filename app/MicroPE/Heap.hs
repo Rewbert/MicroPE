@@ -11,6 +11,7 @@ module MicroPE.Heap (
     allocShared,
     allocManyShared,
     isAllocated,
+    size,
     update,
     restrict
 ) where
@@ -100,8 +101,13 @@ allocShared n h = case queryIndex n (apps h) of
 allocManyShared :: [Node] -> Heap -> ([Ptr], Heap)
 allocManyShared = allocManyGeneric allocShared
 
+-- | Check whether a cell is allocated on the heap
 isAllocated :: Ptr -> Heap -> Bool
 isAllocated (Ptr i) Heap{ cells = c } = IM.member i c
+
+-- | Return the number of allocated cells
+size :: Heap -> Int
+size Heap{ cells = c } = IM.size c
 
 -- | Update the contents of a previously allocated cell. The hash consing index is
 -- maintained across the operation.

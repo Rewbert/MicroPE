@@ -57,18 +57,25 @@ data NameSelection
 -- | Commands that computes some aggregate of the graph, such as the size of the
 -- program, number of cells like Y, etc, etc.
 data AggregateCommand
-    = Size Reference -- ^ How many cells (excluding indirections) are reachable from
-                     -- the given reference?
+    = Size Reference SizeMode -- ^ How many cells (excluding indirections) are
+                              -- reachable from the given reference?
+    deriving Show
+
+-- | How to render size data
+data SizeMode
+    = Compact -- ^ Only the reachable cells from the root, minus indirectinos
+    | Total   -- ^ All allocated cells
     deriving Show
 
 data REPLOutput
-    = OSize Reference Int
+    = OSize Reference SizeMode Int
     | Unresolved Reference
     | Literal String
     deriving Show
 
 showREPLOutput :: REPLOutput -> String
-showREPLOutput (OSize ref i) = "size of graph reachable from " <> showReference ref <> ": " <> show i
+showREPLOutput (OSize ref Compact i) = "size of graph reachable from " <> showReference ref <> ": " <> show i
+showREPLOutput (OSize ref Total i)   = "size of heap: " <> show i
 showREPLOutput (Unresolved (ByName ref)) = "definition " <> ref <> " cannot be resolved"
 showREPLOutput (Unresolved (ByCell ptr)) = "cell " <> show ptr <> " is not allocated"
 showREPLOutput (Literal str) = str
@@ -81,9 +88,10 @@ showReference (ByCell ptr) = show ptr
 
 data ParseError = ParseError deriving Show
 
+-- | Placeholder, will be replaced by an actual parser
 parseCommand :: String -> Either ParseError Command
 parseCommand "gc" = Right GC
-parseCommand ('s':'i':'z':'e':' ':name) = Right $ Aggregate $ Size (ByName name)
+parseCommand ('s':'i':'z':'e':' ':mode:' ':name) = Right $ Aggregate $ Size (ByName name) (if mode == 'c' then Compact else if mode == 't' then Total else error "not an OK mode")
 parseCommand cmd = Left ParseError -- not implemented yet
 
 -- * Command handling
@@ -94,13 +102,16 @@ handleCommand GC             = handleGC
 handleCommand c = undefined
 
 handleAggregateCommand :: AggregateCommand -> REPL [REPLOutput]
-handleAggregateCommand (Size ref) = do
+handleAggregateCommand (Size ref Compact) = do
     h <- lift $ gets heap
     mptr <- resolveReference ref
     case mptr of
         Just ptr -> do let size = IS.size $ live [ptr] h
-                       return [OSize ref size]
+                       return [OSize ref Compact size]
         Nothing -> return [Unresolved ref]
+handleAggregateCommand (Size ref Total) = do
+    h <- lift $ gets heap
+    return [OSize ref Total (size h)]
 
 handleGC :: REPL [REPLOutput]
 handleGC = do
