@@ -22,6 +22,7 @@ executable micrope
       MicroPE.Node
       MicroPE.Heap
       MicroPE.Heap.Ptr
+      MicroPE.ArrayHeap
       MicroPE.Runtime.Machine
       MicroPE.Runtime.Program
       MicroPE.Load.Prelude

@@ -9,6 +9,8 @@ import MicroPE.Heap.Ptr
 import MicroPE.Node
 import MicroPE.Runtime.Machine
 
+-- NOTE: arrays are currenty never collected, as that would require a cleverer GC
+
 -- | Collect garbage, retaining everything reachable from the given root set, as well
 -- as from the machine and program components.
 gcWithAdditionalRoots :: [Ptr] -> Eval ()
@@ -30,6 +32,8 @@ collect rs h = H.restrict (live rs h) shortcut h
     shortcut n         = n
 
 -- | The cells reachable from the given roots, looking through indirections
+-- NOTE: treats arrays as a leaf, whereas we might want to follow the arrays and include their counts, etc...
+-- I will think more about this. Or rather, I know I want to do this, but I am postponing doing it.
 live :: [Ptr] -> Heap -> IS.IntSet
 live rs h = go IS.empty rs
   where

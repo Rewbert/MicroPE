@@ -9,12 +9,14 @@ import Control.Monad.Reader
 import MicroPE.Roots
 import MicroPE.Node
 import MicroPE.Heap
+import qualified MicroPE.ArrayHeap as AH
 import MicroPE.Options
 import MicroPE.Runtime.Program
 
 -- | Mutable state of the partial evaluator
 data Machine = Machine
     { heap    :: Heap              -- ^ The heap in which we allocate cells
+    , arrayHeap :: AH.ArrayHeap    -- ^ The heap in which we allocate arrays
     , frames  :: [[Ptr]]           -- ^ Stack frames, with the current one at the head of the list
     , stats   :: Stats             -- ^ Statistics gathered during partial evaluation/reduction
     , counter :: Int               -- ^ Fresh name supply
@@ -22,7 +24,7 @@ data Machine = Machine
 
 -- | The roots to preserve during GC are those that we find along the stack(s)
 instance Roots Machine where
-    roots m = nub $ concat $ frames m
+    roots m = nub $ concat (frames m) ++ roots (arrayHeap m)
 
 -- | Get all the roots for garbage collection
 allRoots :: Eval [Ptr]
@@ -34,6 +36,7 @@ allRoots = do
 -- | Create a machine state with a given heap
 mkMachine :: Heap -> Machine
 mkMachine h = Machine { heap    = h
+                      , arrayHeap = AH.empty
                       , frames  = []
                       , stats   = emptyStats
                       , counter = 0
