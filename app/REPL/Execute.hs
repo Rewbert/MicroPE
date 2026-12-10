@@ -1,0 +1,91 @@
+module REPL.Execute (Result(..), CommandError(..), executeCommand) where
+
+import Control.Monad.State
+import qualified Data.IntSet as IS
+import qualified Data.Map as M
+
+import qualified MicroPE.Eval as E
+import MicroPE.GC (gcWithAdditionalRoots)
+import qualified MicroPE.Heap as H
+import MicroPE.Heap.Ptr (Ptr(..))
+import MicroPE.Node (Node(..))
+import MicroPE.Runtime.Machine (heap)
+import REPL.Commands
+import REPL.Monad
+
+-- | Different results of REPL commands, to be rendered at the callers whim
+data Result
+    = GraphSize Reference Int -- ^ The referenced graph had this size
+    | Collected               -- ^ Garbage was collected
+    | Executed E.Outcome      -- ^ Something was executed, with this outcome
+
+-- | Different errors that can be encountered while executing commands
+data CommandError
+    = Unresolved Reference -- ^ The reference could not be resolved
+
+-- | Resolve a reference to a heap pointer
+resolve :: Reference -> REPL (Maybe Ptr)
+resolve ref = do
+    st <- get
+    h <- lift $ gets heap
+    let ptr = case ref of
+            ByName name -> M.lookup name (definitions st)
+            ByCell p -> Just p
+            ProgramRoot -> Just (root st)
+            LastResult -> lastResult st
+    
+    -- before a pointer is returned, ensure that it is allocated
+    return $ do
+        p <- ptr
+        if H.isAllocated p h then Just p else Nothing
+
+-- | Execute a command. This function dispatches commands to more specific executors.
+executeCommand :: ExecutableCommand -> REPL (Either CommandError Result)
+executeCommand (Query cmd)     = executeQuery cmd
+executeCommand (Transform cmd) = executeTransform cmd
+executeCommand (Manage cmd)    = executeManage cmd
+
+-- | Execute query commands
+executeQuery :: QueryCommand -> REPL (Either CommandError Result)
+executeQuery (Size ref) = withReference ref $ \p -> do
+    h <- lift $ gets heap
+    return $ GraphSize ref (IS.size (reachable h [p] IS.empty))
+
+-- | Execute transform commands
+executeTransform :: TransformCommand -> REPL (Either CommandError Result)
+executeTransform (ExecIO ref mode) = withReference ref $ \p -> do
+    outcome <- lift $ E.execIO mode p
+    let result = case outcome of
+            E.Returned v -> v
+            E.Residual r -> r
+    modify $ \st -> st { lastResult = Just result }
+    return $ Executed outcome
+
+-- | Execute management commands
+executeManage :: ManageCommand -> REPL (Either CommandError Result)
+executeManage GC = do
+    rs <- replRoots <$> get
+    lift $ gcWithAdditionalRoots rs
+    return $ Right Collected
+
+-- | Run a REPL command with a reference. The reference will be resolved, after
+-- which the REPL command is invoked.
+withReference :: Reference -> (Ptr -> REPL Result) -> REPL (Either CommandError Result)
+withReference ref action = do
+    ptr <- resolve ref
+    case ptr of
+        Nothing -> return $ Left (Unresolved ref)
+        Just p -> Right <$> action p
+
+-- Count all reachable graph cells, including indirections
+-- NOTE: counts arrays are leaves, whereas we should really 'follow' them into the
+-- array heap and sum the sizes of all they point to.
+reachable :: H.Heap -> [Ptr] -> IS.IntSet -> IS.IntSet
+reachable _ [] seen = seen
+reachable h (p@(Ptr i):ps) seen
+    | IS.member i seen = reachable h ps seen
+    | otherwise = reachable h (children (H.lookup p h) ++ ps) (IS.insert i seen)
+  where
+    children (App f a) = [f, a]
+    children (Ind q) = [q]
+    children _ = []

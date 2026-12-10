@@ -41,6 +41,9 @@ executable micrope
       REPL.Monad
       REPL.REPL
       REPL.Commands
+      REPL.Parse
+      REPL.Execute
+      REPL.Present
     -- other-extensions:
     build-depends:    base ^>=4.17.2.1,
                       containers,
