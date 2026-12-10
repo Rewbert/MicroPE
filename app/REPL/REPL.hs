@@ -1,7 +1,8 @@
 module REPL.REPL (repl, module REPL.Monad) where
 
 import Control.Monad.IO.Class
-import System.IO (hFlush, isEOF, stdout)
+import Control.Monad.State (lift)
+import System.Console.Haskeline
 
 import REPL.Commands
 import REPL.Execute
@@ -11,26 +12,26 @@ import REPL.Present
 
 -- | The main REPL
 repl :: REPL ()
-repl = do
+repl = runInputT defaultSettings loop
+
+loop :: InputT REPL ()
+loop = do
     cmd <- nextCommand
     case cmd of
         Nothing -> return ()
         Just Quit -> return ()
-        Just (Execute command) -> runCommand command >> repl
-
-prompt :: IO ()
-prompt = putStr "> " >> hFlush stdout
+        Just (Execute command) -> lift (runCommand command) >> loop
 
 -- | Read and parse the next command, returning Nothing on end of input.
-nextCommand :: REPL (Maybe Command)
+nextCommand :: InputT REPL (Maybe Command)
 nextCommand = do
-    liftIO prompt
-    eof <- liftIO isEOF
-    if eof then return Nothing else do
-        line <- liftIO getLine
+    input <- getInputLine "> "
+    case input of
+      Nothing -> return Nothing
+      Just line -> do
         if null (words line) then nextCommand else
             case parseCommand line of
-                Left err -> liftIO (putStrLn err) >> nextCommand
+                Left err -> outputStrLn err >> nextCommand
                 Right cmd -> return (Just cmd)
 
 -- | Execute the command and render the result

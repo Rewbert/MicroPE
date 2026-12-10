@@ -49,6 +49,7 @@ executable micrope
                       containers,
                       optparse-applicative,
                       mtl,
+                      haskeline,
                       directory
     hs-source-dirs:   app
     default-language: Haskell2010
