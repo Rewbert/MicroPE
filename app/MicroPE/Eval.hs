@@ -2,6 +2,7 @@ module MicroPE.Eval where
 
 import Control.Monad.Reader
 import Control.Monad.State
+import Data.Bits (complement, shiftL, shiftR, (.&.), (.|.), xor)
 import qualified Data.IntSet as IS
 
 import MicroPE.Heap.Ptr
@@ -477,7 +478,19 @@ scalarPrimitive mode name = case name of
     "+"    -> binaryInt (+)
     "-"    -> binaryInt (-)
     "*"    -> binaryInt (*)
+    "quot" -> binaryInt quot
+    "rem"  -> binaryInt rem
+    "subtract" -> binaryInt (flip (-))
+    "uquot" -> binaryWord quot
+    "urem" -> binaryWord rem
     "neg"  -> unaryInt negate
+    "and"  -> binaryInt (.&.)
+    "or"   -> binaryInt (.|.)
+    "xor"  -> binaryInt xor
+    "inv"  -> unaryInt complement
+    "shl"  -> binaryInt shiftL
+    "shr"  -> binaryInt (\x n -> fromIntegral ((fromIntegral x :: Word) `shiftR` n))
+    "ashr" -> binaryInt shiftR
     "=="   -> compareInt (==)
     "/="   -> compareInt (/=)
     "<"    -> compareInt (<)
@@ -485,20 +498,32 @@ scalarPrimitive mode name = case name of
     ">"    -> compareInt (>)
     ">="   -> compareInt (>=)
     "icmp" -> orderingInt compare
+    "u<"   -> compareWord (<)
+    "u<="  -> compareWord (<=)
+    "u>"   -> compareWord (>)
+    "u>="  -> compareWord (>=)
+    "ucmp" -> orderingWord compare
     "f+"   -> binaryDouble (+)
     "f-"   -> binaryDouble (-)
     "f*"   -> binaryDouble (*)
     "f/"   -> binaryDouble (/)
     "fneg" -> unaryDouble negate
     "f=="  -> compareDouble (==)
+    "f/="  -> compareDouble (/=)
     "f<"   -> compareDouble (<)
+    "f<="  -> compareDouble (<=)
+    "f>"   -> compareDouble (>)
+    "f>="  -> compareDouble (>=)
     "itof" -> Just $ Scalar 1 $ unary (evalInt mode) encodeDouble fromIntegral
     _      -> Nothing
   where
     unaryInt f      = Just $ Scalar 1 $ unary (evalInt mode) mk_int f
     binaryInt f     = Just $ Scalar 2 $ binaryRightFirst (evalInt mode) (evalInt mode) mk_int f
+    binaryWord f    = binaryInt (\x y -> fromIntegral (f (fromIntegral x :: Word) (fromIntegral y :: Word)))
     compareInt f    = Just $ Scalar 2 $ binaryRightFirst (evalInt mode) (evalInt mode) encodeBool f
     orderingInt f   = Just $ Scalar 2 $ binaryRightFirst (evalInt mode) (evalInt mode) encodeOrdering f
+    compareWord f   = compareInt (\x y -> f (fromIntegral x :: Word) (fromIntegral y :: Word))
+    orderingWord f  = orderingInt (\x y -> f (fromIntegral x :: Word) (fromIntegral y :: Word))
     unaryDouble f   = Just $ Scalar 1 $ unary (evalDouble mode) encodeDouble f
     binaryDouble f  = Just $ Scalar 2 $ binaryRightFirst (evalDouble mode) (evalDouble mode) encodeDouble f
     compareDouble f = Just $ Scalar 2 $ binaryRightFirst (evalDouble mode) (evalDouble mode) encodeBool f
@@ -509,6 +534,8 @@ scalarPrimitive mode name = case name of
 combinator :: String -> Maybe (Int, Rewrite)
 combinator name = case name of
     "I"   -> Just (1, rewriteI)
+    "chr" -> Just (1, rewriteI)
+    "ord" -> Just (1, rewriteI)
     "K"   -> Just (2, rewriteK)
     "S"   -> Just (3, rewriteS)
     "S'"  -> Just (4, rewriteS')
