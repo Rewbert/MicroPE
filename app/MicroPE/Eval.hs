@@ -3,7 +3,9 @@ module MicroPE.Eval where
 import Control.Monad.Reader
 import Control.Monad.State
 import Data.Bits (complement, shiftL, shiftR, (.&.), (.|.), xor)
+import Data.Char (chr)
 import qualified Data.IntSet as IS
+import qualified System.IO as IO
 
 import MicroPE.Heap.Ptr
 import MicroPE.ArrayHeap.Ptr
@@ -41,7 +43,19 @@ data IOView
 -- evaluator.
 data Action
     = ArrayAction ArrayAction
+    | ForeignAction ForeignCall [Ptr]
     | UnknownAction
+
+-- | Foreign calls _invoked by the prelude_. We cannot in advance know what foreign
+-- calls a user might use in their program, but perhaps we can find some middle
+-- ground by supporting those that exists in the prelude.
+data ForeignCall
+    = Putb -- ^ Put a character on a handle
+
+-- | Supported foreign symbols and their arities.
+foreignCall :: String -> Maybe (Int, ForeignCall)
+foreignCall "putb" = Just (2, Putb)
+foreignCall _      = Nothing
 
 -- | Actions that can be performed on arrays.
 -- NOTE: The first Ptr to every constructor is a pointer to the array. Once it has
@@ -84,9 +98,40 @@ execIO mode action = do
 -- | Actually look at an action and, depending on the mode, either execute it
 -- or partially evaluate it, yielding residual code.
 execute :: Mode -> Ptr -> Action -> Eval Outcome
-execute mode p (ArrayAction a) = executeArray mode p a
-execute Specialise _ UnknownAction = error "specialisation of unknown primitive actions is not implemented"
-execute Run _ UnknownAction = error "unsupported or malformed IO action"
+execute mode p (ArrayAction a)        = executeArray mode p a
+execute mode p (ForeignAction f args) = executeForeign mode p f args
+execute Specialise _ UnknownAction    = error "specialisation of unknown primitive actions is not implemented"
+execute Run _ UnknownAction           = error "unsupported or malformed IO action"
+
+-- | Execute a foreign call
+executeForeign :: Mode -> Ptr -> ForeignCall -> [Ptr] -> Eval Outcome
+executeForeign Specialise p _ args = do
+    mapM_ (evali Specialise) args
+    return $ Residual p
+executeForeign Run _ Putb [byte, handle] = do
+    value <- evalInt Run byte
+    stream <- standardHandle Run handle
+    case (value, stream) of
+        (Just c, Just h) -> do
+            liftIO $ IO.hPutChar h (chr c)
+            Returned . combUnit <$> asks snd
+        _ -> error "putb got stuck during execution"
+executeForeign Run _ _ _ = error "invalid arguments to foreign call"
+
+-- | Resolve the standard streams supported by the evaluator.
+standardHandle :: Mode -> Ptr -> Eval (Maybe IO.Handle)
+standardHandle mode p = do
+    result <- evali mode p
+    case result of
+        Stuck -> return Nothing
+        WHNF q -> do
+            node <- gets (MicroPE.Heap.lookup q . heap)
+            case node of
+                Lit (LPrim "IO.stdout") -> return $ Just IO.stdout
+                Lit (LPrim "IO.stderr") -> return $ Just IO.stderr
+                _ -> case mode of
+                    Specialise -> return Nothing
+                    Run -> error "unsupported foreign handle"
 
 -- | Execute an array action, retaining its original pointer if blocked.
 executeArray :: Mode -> Ptr -> ArrayAction -> Eval Outcome
@@ -164,6 +209,8 @@ ioView h p = case view IS.empty h p of
 -- | Classify a primitive action without evaluating its arguments.
 actionView :: V -> Action
 actionView v = case v of
+    Foreign name :@ byte :@ handle
+        | Just (2, f) <- foreignCall name -> ForeignAction f [vPtr byte, vPtr handle]
     Cmb "A.alloc" :@ len :@ initial -> ArrayAction (Alloc (vPtr len) (vPtr initial))
     Cmb "A.copy"  :@ array -> ArrayAction (Copy (vPtr array))
     Cmb "A.size"  :@ array -> ArrayAction (Size (vPtr array))
@@ -271,19 +318,29 @@ reduce mode p = do
                 -- the reducer should not perform an operation, so instead inspect
                 -- whether it is an action that the executor should execute.
                 Nothing
+                    | name `elem` ["IO.stdout", "IO.stderr"] -> reduceValue p node
                     | name `elem` actionHeads -> do
                         spine <- currentFrame
                         return $ WHNF (outermost (p : spine))
                     | otherwise -> error $ "unsupported primitive: " <> name
+        Lit (LForImp name) -> case foreignCall name of
+            Just _ -> do
+                spine <- currentFrame
+                return $ WHNF (outermost (p : spine))
+            Nothing -> error $ "unsupported foreign call: " <> name
         Dummy _ -> return Stuck
-        _ -> do
-            spine <- currentFrame
-            if null spine
-                then return $ WHNF p
-                else do
-                    nodes <- mapM (\q -> (,) q <$> gets (MicroPE.Heap.lookup q . heap)) spine
-                    error $ "applied non-function " <> show p <> ": " <> show node
-                         <> "; spine: " <> show nodes
+        _ -> reduceValue p node
+
+-- | Return a value in WHNF, or report an invalid application.
+reduceValue :: Ptr -> Node -> Eval HeadResult
+reduceValue p node = do
+    spine <- currentFrame
+    if null spine
+        then return $ WHNF p
+        else do
+            nodes <- mapM (\q -> (,) q <$> gets (MicroPE.Heap.lookup q . heap)) spine
+            error $ "applied non-function " <> show p <> ": " <> show node
+                 <> "; spine: " <> show nodes
 
 -- | Primitives whose applications represent IO actions.
 actionHeads :: [String]
@@ -412,6 +469,15 @@ seqPrimitive mode [x, y] = do
         else return $ PrimitiveBlocked
 seqPrimitive _ _ = error "invalid arguments to seq"
 
+-- | Convert a supported standard foreign pointer to a pointer.
+foreignPtr :: Mode -> Primitive
+foreignPtr mode [p] = do
+    result <- standardHandle mode p
+    case result of
+        Just _  -> return $ Computed p
+        Nothing -> return PrimitiveBlocked
+foreignPtr _ _ = error "invalid arguments to fp2p"
+
 -- | Recognise values without reducing the graph.
 alreadyWHNF :: Ptr -> Eval Bool
 alreadyWHNF = go IS.empty
@@ -426,7 +492,7 @@ alreadyWHNF = go IS.empty
                 Array _ -> return True
                 Lit (LPrim name) -> return $ case operation Specialise name of
                     Just op -> arity op > 0
-                    Nothing -> name `elem` actionHeads
+                    Nothing -> name `elem` (actionHeads ++ ["IO.stdout", "IO.stderr"])
                 Lit (LForImp _) -> return False
                 Lit _ -> return True
                 _ -> return False
@@ -495,6 +561,7 @@ encodeOrdering ordering = do
 scalarPrimitive :: Mode -> String -> Maybe Operation
 scalarPrimitive mode name = case name of
     "seq"  -> Just $ Scalar 2 $ seqPrimitive mode
+    "fp2p" -> Just $ Scalar 1 $ foreignPtr mode
     "+"    -> binaryInt (+)
     "-"    -> binaryInt (-)
     "*"    -> binaryInt (*)

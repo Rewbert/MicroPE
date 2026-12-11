@@ -5,6 +5,7 @@ module MicroPE.Abstract.View
     , view
     , pattern (:@)
     , pattern Cmb
+    , pattern Foreign
     , pattern K
     , pattern I
     , pattern B
@@ -26,10 +27,11 @@ data V = V { vPtr :: Ptr, vShape :: Shape }
 
 -- | The shape of a cell
 data Shape
-    = Comb String -- ^ Primitive combinator
-    | Ap V V      -- ^ Application
-    | Pending     -- ^ Reserved cell whose contents are not yet decided
-    | Other       -- ^ Any node that the rules never need to know about
+    = Comb String        -- ^ Primitive combinator
+    | ForeignHead String -- ^ Foreign symbol
+    | Ap V V             -- ^ Application
+    | Pending            -- ^ Reserved cell whose contents are not yet decided
+    | Other              -- ^ Any node that the rules never need to know about
 
 -- | View a cell of the heap
 view :: IS.IntSet -> Heap -> Ptr -> V
@@ -44,6 +46,7 @@ view pending h = go IS.empty
                           -- The recursive calls to go are lazy
             App f a       -> V p (Ap (go IS.empty f) (go IS.empty a))
             Lit (LPrim c) -> V p (Comb c)
+            Lit (LForImp name) -> V p (ForeignHead name)
             _             -> V p Other
 
 infixl 9 :@
@@ -55,6 +58,9 @@ pattern f :@ a <- V _ (Ap f a)
 -- | Match a primitive combinator
 pattern Cmb :: String -> V
 pattern Cmb c <- V _ (Comb c)
+
+pattern Foreign :: String -> V
+pattern Foreign name <- V _ (ForeignHead name)
 
 pattern K, I, B, C, P, Y :: V
 pattern K <- Cmb "K"
