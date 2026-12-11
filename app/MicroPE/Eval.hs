@@ -453,20 +453,13 @@ binaryRightFirst decode encode f [x, y] = do
                 Just x' -> Computed <$> encode (f x' y')
 binaryRightFirst _ _ _ _ = error "invalid arguments to binary primitive"
 
--- | Evaluate the first argument of seq, or retain it during specialisation.
+-- | Evaluate the first argument of seq, retaining the application if blocked.
 seqPrimitive :: Mode -> Primitive
 seqPrimitive mode [x, y] = do
-    ready <- case mode of
-        Run -> do
-            result <- evali Run x
-            return $ case result of
-                WHNF _ -> True
-                Stuck  -> False
-        Specialise -> alreadyWHNF x
-
-    if ready
-        then return $ Computed y
-        else return $ PrimitiveBlocked
+    result <- evali mode x
+    case result of
+        WHNF _ -> return $ Computed y
+        Stuck  -> return PrimitiveBlocked
 seqPrimitive _ _ = error "invalid arguments to seq"
 
 -- | Convert a supported standard foreign pointer to a pointer.
@@ -477,25 +470,6 @@ foreignPtr mode [p] = do
         Just _  -> return $ Computed p
         Nothing -> return PrimitiveBlocked
 foreignPtr _ _ = error "invalid arguments to fp2p"
-
--- | Recognise values without reducing the graph.
-alreadyWHNF :: Ptr -> Eval Bool
-alreadyWHNF = go IS.empty
-  where
-    go :: IS.IntSet -> Ptr -> Eval Bool
-    go seen p@(Ptr i)
-        | IS.member i seen = return False
-        | otherwise = do
-            node <- gets (MicroPE.Heap.lookup p . heap)
-            case node of
-                Ind q -> go (IS.insert i seen) q
-                Array _ -> return True
-                Lit (LPrim name) -> return $ case operation Specialise name of
-                    Just op -> arity op > 0
-                    Nothing -> name `elem` (actionHeads ++ ["IO.stdout", "IO.stderr"])
-                Lit (LForImp _) -> return False
-                Lit _ -> return True
-                _ -> return False
 
 -- ** Decoders
 
