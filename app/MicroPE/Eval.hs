@@ -280,7 +280,10 @@ reduce mode p = do
             spine <- currentFrame
             if null spine
                 then return $ WHNF p
-                else error "applied a non-function value"
+                else do
+                    nodes <- mapM (\q -> (,) q <$> gets (MicroPE.Heap.lookup q . heap)) spine
+                    error $ "applied non-function " <> show p <> ": " <> show node
+                         <> "; spine: " <> show nodes
 
 -- | Primitives whose applications represent IO actions.
 actionHeads :: [String]
@@ -309,11 +312,15 @@ type Primitive = [Ptr] -> Eval PrimitiveResult
 data Operation
     = Combinator Int Rewrite -- ^ A combinator to reduce, the arity and the rewrite to apply
     | Scalar Int Primitive   -- ^ A primitive to reduce, its arity and the primitive handler
+    | PerformIO              -- ^ Special case for performIO. By making it an Operation here,
+                             -- I implement its behaviour at a place where I can still reach the
+                             -- redex it came from.
 
 -- | Return the arity of an operation
 arity :: Operation -> Int
 arity (Combinator n _) = n
-arity (Scalar n _) = n
+arity (Scalar n _)     = n
+arity PerformIO        = 1
 
 -- | Consume a saturated redex, or return the partial application.
 apply :: Mode -> Ptr -> Operation -> Eval HeadResult
@@ -337,10 +344,23 @@ apply mode headPtr op = do
                                 setind redex p
                                 putFrame rest
                                 reduce mode redex
+                    PerformIO -> do
+                        result <- execIO mode (head args)
+                        case result of
+                            Returned p -> do
+                                setind redex p
+                                putFrame rest
+                                reduce mode redex
+                            Residual r -> case mode of
+                                Specialise -> do
+                                    setarg redex r
+                                    return Stuck
+                                Run -> error "IO.performIO got stuck during execution"
         _ -> return $ WHNF (outermost (headPtr:spine))
 
 -- | Given the name of a primitive combinator, return the Operation
 operation :: Mode -> String -> Maybe Operation
+operation _ "IO.performIO" = Just PerformIO
 operation mode name = case combinator name of
     Just (n, rewrite) -> Just (Combinator n rewrite)
     Nothing -> scalarPrimitive mode name
