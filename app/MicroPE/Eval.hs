@@ -364,17 +364,17 @@ unary decode encode f [x] = do
 unary _ _ _ _ = error "invalid arguments to unary primitive"
 
 -- | Binary primitives
-binaryRightFirst :: Decoder a -> Decoder b -> Encoder c -> (a -> b -> c) -> Primitive
-binaryRightFirst decodeX decodeY encode f [x, y] = do
-    my <- decodeY y
+binaryRightFirst :: Decoder a -> Encoder b -> (a -> a -> b) -> Primitive
+binaryRightFirst decode encode f [x, y] = do
+    my <- decode y
     case my of
         Nothing -> return PrimitiveBlocked
         Just y' -> do
-            mx <- decodeX x
+            mx <- decode x
             case mx of
                 Nothing -> return PrimitiveBlocked
                 Just x' -> Computed <$> encode (f x' y')
-binaryRightFirst _ _ _ _ _ = error "invalid arguments to binary primitive"
+binaryRightFirst _ _ _ _ = error "invalid arguments to binary primitive"
 
 -- | Evaluate the first argument of seq, or retain it during specialisation.
 seqPrimitive :: Mode -> Primitive
@@ -518,15 +518,15 @@ scalarPrimitive mode name = case name of
     _      -> Nothing
   where
     unaryInt f      = Just $ Scalar 1 $ unary (evalInt mode) mk_int f
-    binaryInt f     = Just $ Scalar 2 $ binaryRightFirst (evalInt mode) (evalInt mode) mk_int f
+    binaryInt f     = Just $ Scalar 2 $ binaryRightFirst (evalInt mode) mk_int f
     binaryWord f    = binaryInt (\x y -> fromIntegral (f (fromIntegral x :: Word) (fromIntegral y :: Word)))
-    compareInt f    = Just $ Scalar 2 $ binaryRightFirst (evalInt mode) (evalInt mode) encodeBool f
-    orderingInt f   = Just $ Scalar 2 $ binaryRightFirst (evalInt mode) (evalInt mode) encodeOrdering f
+    compareInt f    = Just $ Scalar 2 $ binaryRightFirst (evalInt mode) encodeBool f
+    orderingInt f   = Just $ Scalar 2 $ binaryRightFirst (evalInt mode) encodeOrdering f
     compareWord f   = compareInt (\x y -> f (fromIntegral x :: Word) (fromIntegral y :: Word))
     orderingWord f  = orderingInt (\x y -> f (fromIntegral x :: Word) (fromIntegral y :: Word))
     unaryDouble f   = Just $ Scalar 1 $ unary (evalDouble mode) encodeDouble f
-    binaryDouble f  = Just $ Scalar 2 $ binaryRightFirst (evalDouble mode) (evalDouble mode) encodeDouble f
-    compareDouble f = Just $ Scalar 2 $ binaryRightFirst (evalDouble mode) (evalDouble mode) encodeBool f
+    binaryDouble f  = Just $ Scalar 2 $ binaryRightFirst (evalDouble mode) encodeDouble f
+    compareDouble f = Just $ Scalar 2 $ binaryRightFirst (evalDouble mode) encodeBool f
 
 -- ** Combinator Primitive map
 
