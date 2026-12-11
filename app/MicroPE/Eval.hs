@@ -58,7 +58,7 @@ data ArrayAction
 -- | Top-level IO executor.
 execIO :: Mode -> Ptr -> Eval Outcome
 execIO mode action = do
-    aView <- exposeAction action
+    aView <- exposeAction mode action
     case aView of
         Return v    -> return $ Returned v
         Blocked m   -> return $ Residual m
@@ -90,44 +90,44 @@ execute Run _ UnknownAction = error "unsupported or malformed IO action"
 -- | Execute an array action, retaining its original pointer if blocked.
 executeArray :: Mode -> Ptr -> ArrayAction -> Eval Outcome
 executeArray Specialise p action = do
-    mapM_ evali (arrayArguments action)
+    mapM_ (evali Specialise) (arrayArguments action)
     return $ Residual p
 executeArray Run p action =
     case action of
         Alloc len initial -> do
-            n <- evalInt len
+            n <- evalInt Run len
             case n of
                 Nothing -> return $ Residual p
                 Just n' -> Returned <$> allocArray n' initial
 
         Copy array -> do
-            a <- evalArray array
+            a <- evalArray Run array
             case a of
                 Nothing -> return $ Residual p
                 Just a' -> Returned <$> copyArray a'
 
         Size array -> do
-            a <- evalArray array
+            a <- evalArray Run array
             case a of
                 Nothing -> return $ Residual p
                 Just a' -> Returned <$> (arraySize a' >>= mk_int)
 
         Read array index -> do
-            ix <- evalInt index
+            ix <- evalInt Run index
             case ix of
                 Nothing -> return $ Residual p
                 Just ix' -> do
-                    a <- evalArray array
+                    a <- evalArray Run array
                     case a of
                         Nothing -> return $ Residual p
                         Just a' -> Returned <$> readArray a' ix'
 
         Write array index value -> do
-            ix <- evalInt index
+            ix <- evalInt Run index
             case ix of
                 Nothing -> return $ Residual p
                 Just ix' -> do
-                    a <- evalArray array
+                    a <- evalArray Run array
                     case a of
                         Nothing -> return $ Residual p
                         Just a' -> do
@@ -144,9 +144,9 @@ arrayArguments action = case action of
     Write array index val -> [index, array, val]
 
 -- | Call the pure reducer, evali, until it encounters an action (or gets stuck)
-exposeAction :: Ptr -> Eval IOView
-exposeAction root = do
-    hr <- evali root
+exposeAction :: Mode -> Ptr -> Eval IOView
+exposeAction mode root = do
+    hr <- evali mode root
     case hr of
         Stuck -> return $ Blocked root
         WHNF p -> gets (flip ioView p . heap)
@@ -247,26 +247,26 @@ push p = do
 
 -- ** The reducer
 
-evali :: Ptr -> Eval HeadResult
-evali root = do
+evali :: Mode -> Ptr -> Eval HeadResult
+evali mode root = do
     modify $ \m -> m { frames = [] : frames m }
-    result <- reduce root
+    result <- reduce mode root
     modify $ \m -> m { frames = tail (frames m) }
     return result
 
 -- | Reduce a graph using the current frame as the application spine.
-reduce :: Ptr -> Eval HeadResult
-reduce p = do
+reduce :: Mode -> Ptr -> Eval HeadResult
+reduce mode p = do
     node <- gets (MicroPE.Heap.lookup p . heap)
     case node of
-        Ind q -> reduce q
+        Ind q -> reduce mode q
         App f _ -> do
             push p
-            reduce f
+            reduce mode f
         Lit (LPrim name) ->
             -- is the primitive an operation that the reducer should perform?
-            case operation name of
-                Just op -> apply p op
+            case operation mode name of
+                Just op -> apply mode p op
                 -- the reducer should not perform an operation, so instead inspect
                 -- whether it is an action that the executor should execute.
                 Nothing
@@ -315,8 +315,8 @@ arity (Combinator n _) = n
 arity (Scalar n _) = n
 
 -- | Consume a saturated redex, or return the partial application.
-apply :: Ptr -> Operation -> Eval HeadResult
-apply headPtr op = do
+apply :: Mode -> Ptr -> Operation -> Eval HeadResult
+apply mode headPtr op = do
     spine <- currentFrame
     case splitAt (arity op) spine of
         (apps, rest)
@@ -327,7 +327,7 @@ apply headPtr op = do
                     Combinator _ rewrite -> do
                         rewrite redex args
                         putFrame rest
-                        reduce redex
+                        reduce mode redex
                     Scalar _ primitive -> do
                         result <- primitive args
                         case result of
@@ -335,14 +335,14 @@ apply headPtr op = do
                             Computed p -> do
                                 setind redex p
                                 putFrame rest
-                                reduce redex
+                                reduce mode redex
         _ -> return $ WHNF (outermost (headPtr:spine))
 
 -- | Given the name of a primitive combinator, return the Operation
-operation :: String -> Maybe Operation
-operation name = case combinator name of
+operation :: Mode -> String -> Maybe Operation
+operation mode name = case combinator name of
     Just (n, rewrite) -> Just (Combinator n rewrite)
-    Nothing -> scalarPrimitive name
+    Nothing -> scalarPrimitive mode name
 
 -- | A Decoder takes a pointer to a graph and _might_ return a value.
 -- If Nothing is returned, the a could not be computed due to reliance od
@@ -375,12 +375,47 @@ binaryRightFirst decodeX decodeY encode f [x, y] = do
                 Just x' -> Computed <$> encode (f x' y')
 binaryRightFirst _ _ _ _ _ = error "invalid arguments to binary primitive"
 
+-- | Evaluate the first argument of seq, or retain it during specialisation.
+seqPrimitive :: Mode -> Primitive
+seqPrimitive mode [x, y] = do
+    ready <- case mode of
+        Run -> do
+            result <- evali Run x
+            return $ case result of
+                WHNF _ -> True
+                Stuck  -> False
+        Specialise -> alreadyWHNF x
+
+    if ready
+        then return $ Computed y
+        else return $ PrimitiveBlocked
+seqPrimitive _ _ = error "invalid arguments to seq"
+
+-- | Recognise values without reducing the graph.
+alreadyWHNF :: Ptr -> Eval Bool
+alreadyWHNF = go IS.empty
+  where
+    go :: IS.IntSet -> Ptr -> Eval Bool
+    go seen p@(Ptr i)
+        | IS.member i seen = return False
+        | otherwise = do
+            node <- gets (MicroPE.Heap.lookup p . heap)
+            case node of
+                Ind q -> go (IS.insert i seen) q
+                Array _ -> return True
+                Lit (LPrim name) -> return $ case operation Specialise name of
+                    Just op -> arity op > 0
+                    Nothing -> name `elem` actionHeads
+                Lit (LForImp _) -> return False
+                Lit _ -> return True
+                _ -> return False
+
 -- ** Decoders
 
 -- | Decode an Int
-evalInt :: Decoder Int
-evalInt p = do
-    result <- evali p
+evalInt :: Mode -> Decoder Int
+evalInt mode p = do
+    result <- evali mode p
     case result of
         Stuck -> return Nothing
         WHNF q -> do
@@ -390,9 +425,9 @@ evalInt p = do
                 _ -> error "expected an integer"
 
 -- | Decode an array identifier.
-evalArray :: Decoder ArrayPtr
-evalArray p = do
-    result <- evali p
+evalArray :: Mode -> Decoder ArrayPtr
+evalArray mode p = do
+    result <- evali mode p
     case result of
         Stuck -> return Nothing
         WHNF q -> do
@@ -402,9 +437,9 @@ evalArray p = do
                 _ -> error "expected an array"
 
 -- | Decode a Double
-evalDouble :: Decoder Double
-evalDouble p = do
-    result <- evali p
+evalDouble :: Mode -> Decoder Double
+evalDouble mode p = do
+    result <- evali mode p
     case result of
         Stuck -> return Nothing
         WHNF q -> do
@@ -436,8 +471,9 @@ encodeOrdering ordering = do
 
 -- ** Scalar Primitive map
 
-scalarPrimitive :: String -> Maybe Operation
-scalarPrimitive name = case name of
+scalarPrimitive :: Mode -> String -> Maybe Operation
+scalarPrimitive mode name = case name of
+    "seq"  -> Just $ Scalar 2 $ seqPrimitive mode
     "+"    -> binaryInt (+)
     "-"    -> binaryInt (-)
     "*"    -> binaryInt (*)
@@ -456,16 +492,16 @@ scalarPrimitive name = case name of
     "fneg" -> unaryDouble negate
     "f=="  -> compareDouble (==)
     "f<"   -> compareDouble (<)
-    "itof" -> Just $ Scalar 1 $ unary evalInt encodeDouble fromIntegral
+    "itof" -> Just $ Scalar 1 $ unary (evalInt mode) encodeDouble fromIntegral
     _      -> Nothing
   where
-    unaryInt f      = Just $ Scalar 1 $ unary evalInt mk_int f
-    binaryInt f     = Just $ Scalar 2 $ binaryRightFirst evalInt evalInt mk_int f
-    compareInt f    = Just $ Scalar 2 $ binaryRightFirst evalInt evalInt encodeBool f
-    orderingInt f   = Just $ Scalar 2 $ binaryRightFirst evalInt evalInt encodeOrdering f
-    unaryDouble f   = Just $ Scalar 1 $ unary evalDouble encodeDouble f
-    binaryDouble f  = Just $ Scalar 2 $ binaryRightFirst evalDouble evalDouble encodeDouble f
-    compareDouble f = Just $ Scalar 2 $ binaryRightFirst evalDouble evalDouble encodeBool f
+    unaryInt f      = Just $ Scalar 1 $ unary (evalInt mode) mk_int f
+    binaryInt f     = Just $ Scalar 2 $ binaryRightFirst (evalInt mode) (evalInt mode) mk_int f
+    compareInt f    = Just $ Scalar 2 $ binaryRightFirst (evalInt mode) (evalInt mode) encodeBool f
+    orderingInt f   = Just $ Scalar 2 $ binaryRightFirst (evalInt mode) (evalInt mode) encodeOrdering f
+    unaryDouble f   = Just $ Scalar 1 $ unary (evalDouble mode) encodeDouble f
+    binaryDouble f  = Just $ Scalar 2 $ binaryRightFirst (evalDouble mode) (evalDouble mode) encodeDouble f
+    compareDouble f = Just $ Scalar 2 $ binaryRightFirst (evalDouble mode) (evalDouble mode) encodeBool f
 
 -- ** Combinator Primitive map
 
