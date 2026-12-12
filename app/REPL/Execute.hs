@@ -1,10 +1,13 @@
 module REPL.Execute (Result(..), CommandError(..), executeCommand) where
 
 import Control.Monad.State
+import Control.Exception (IOException, try)
 import qualified Data.IntSet as IS
 import qualified Data.Map as M
+import qualified Data.Text.Lazy.IO as T
 
 import qualified MicroPE.Eval as E
+import MicroPE.Dump (dumpComb)
 import MicroPE.GC (gcWithAdditionalRoots)
 import qualified MicroPE.Heap as H
 import MicroPE.Heap.Ptr (Ptr(..))
@@ -18,10 +21,14 @@ data Result
     = GraphSize Reference Int -- ^ The referenced graph had this size
     | Collected               -- ^ Garbage was collected
     | Executed E.Outcome      -- ^ Something was executed, with this outcome
+    | Dumped FilePath         -- ^ Dumped the reachable graph to the filepath.
+                              -- NOTE: I should add more info here, for a more interesting
+                              -- message (name of graph, size of comb file, etc).
 
 -- | Different errors that can be encountered while executing commands
 data CommandError
     = Unresolved Reference -- ^ The reference could not be resolved
+    | DumpFailed String    -- ^ An error was encountered while dumping the graph
 
 -- | Resolve a reference to a heap pointer
 resolve :: Reference -> REPL (Maybe Ptr)
@@ -50,6 +57,17 @@ executeQuery :: QueryCommand -> REPL (Either CommandError Result)
 executeQuery (Size ref) = withReference ref $ \p -> do
     h <- lift $ gets heap
     return $ GraphSize ref (IS.size (reachable h [p] IS.empty))
+executeQuery (Dump ref file) = do
+    ptr <- resolve ref
+    case ptr of
+        Nothing -> return $ Left (Unresolved ref)
+        Just p -> do
+            h <- lift $ gets heap
+            case dumpComb h p of
+                Left err -> return $ Left (DumpFailed err)
+                Right contents -> do
+                    result <- liftIO $ try (T.writeFile file contents) :: REPL (Either IOException ())
+                    return $ either (Left . DumpFailed . show) (const (Right (Dumped file))) result
 
 -- | Execute transform commands
 executeTransform :: TransformCommand -> REPL (Either CommandError Result)

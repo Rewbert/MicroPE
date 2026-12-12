@@ -10,12 +10,13 @@ import REPL.Commands
 parseCommand :: String -> Either String Command
 parseCommand line = case words line of
     ["size", ref] -> Execute . Query . Size <$> reference ref
+    ["dump", ref, file] -> Execute . Query . (`Dump` file) <$> reference ref
     ["execio", mode, ref] -> Execute . Transform <$> (ExecIO <$> reference ref <*> parseMode mode)
     ["gc"] -> Right (Execute (Manage GC))
     ["quit"] -> Right Quit
     [":q"] -> Right Quit
     [] -> Left "empty command"
-    _ -> Left "usage: size REF | execio (run|specialise) REF | gc | quit"
+    _ -> Left "usage: size REF | dump REF FILE | execio (run|specialise) REF | gc | quit"
   where
     parseMode "run" = Right Run
     parseMode "specialise" = Right Specialise
