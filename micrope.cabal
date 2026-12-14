@@ -27,6 +27,7 @@ executable micrope
       MicroPE.ArrayHeap.Ptr
       MicroPE.Runtime.Machine
       MicroPE.Runtime.Program
+      MicroPE.Runtime.Stats
       MicroPE.Load.Prelude
       MicroPE.Load
       MicroPE.Options

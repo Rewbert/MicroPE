@@ -16,6 +16,7 @@ import MicroPE.Heap
 import MicroPE.Node
 import MicroPE.Runtime.Program
 import MicroPE.Runtime.Machine
+import MicroPE.Runtime.Stats (recordDispatch, recordRewrite)
 import MicroPE.Abstract.View
 import MicroPE.Abstract
 
@@ -308,6 +309,7 @@ evali mode root = do
 -- | Reduce a graph using the current frame as the application spine.
 reduce :: Mode -> Ptr -> Eval HeadResult
 reduce mode p = do
+    collectStats recordDispatch
     node <- gets (MicroPE.Heap.lookup p . heap)
     case node of
         Ind q -> reduce mode q
@@ -317,7 +319,7 @@ reduce mode p = do
         Lit (LPrim name) ->
             -- is the primitive an operation that the reducer should perform?
             case operation mode name of
-                Just op -> apply mode p op
+                Just op -> apply mode p name op
                 -- the reducer should not perform an operation, so instead inspect
                 -- whether it is an action that the executor should execute.
                 Nothing
@@ -383,8 +385,8 @@ arity (Scalar n _)     = n
 arity PerformIO        = 1
 
 -- | Consume a saturated redex, or return the partial application.
-apply :: Mode -> Ptr -> Operation -> Eval HeadResult
-apply mode headPtr op = do
+apply :: Mode -> Ptr -> String -> Operation -> Eval HeadResult
+apply mode headPtr name op = do
     spine <- currentFrame
     case splitAt (arity op) spine of
         (apps, rest)
@@ -394,6 +396,7 @@ apply mode headPtr op = do
                 case op of
                     Combinator _ rewrite -> do
                         rewrite redex args
+                        collectStats (recordRewrite name)
                         putFrame rest
                         reduce mode redex
                     Scalar _ primitive -> do
@@ -401,6 +404,7 @@ apply mode headPtr op = do
                         case result of
                             PrimitiveBlocked -> return Stuck
                             Computed p -> do
+                                collectStats (recordRewrite name)
                                 setind redex p
                                 putFrame rest
                                 reduce mode redex
@@ -408,6 +412,7 @@ apply mode headPtr op = do
                         result <- execIO mode (head args)
                         case result of
                             Returned p -> do
+                                collectStats (recordRewrite name)
                                 setind redex p
                                 putFrame rest
                                 reduce mode redex

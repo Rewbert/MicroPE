@@ -13,6 +13,7 @@ import qualified MicroPE.ArrayHeap.Heap as AH
 import MicroPE.ArrayHeap.Ptr
 import MicroPE.Options
 import MicroPE.Runtime.Program
+import MicroPE.Runtime.Stats
 
 -- | Mutable state of the partial evaluator
 data Machine = Machine
@@ -43,15 +44,11 @@ mkMachine h = Machine { heap    = h
                       , counter = 0
                       }
 
--- | Runtime statistics
-data Stats = Stats
-    { numreductions :: Int -- ^ Total number of reductions performed
-    -- add more
-    }
-
--- | Fresh statistics object
-emptyStats :: Stats
-emptyStats = Stats { numreductions = 0 }
+-- | Update statistics when collection is enabled.
+collectStats :: (Stats -> Stats) -> Eval ()
+collectStats f = do
+    enabled <- asks (optCollStats . fst)
+    when enabled $ modify $ \m -> m { stats = f (stats m) }
 
 -- | Eval monad. This is the 'main' monad used by the partial evaluator
 type Eval = ReaderT (Options, Known) (StateT Machine IO)
