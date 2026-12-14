@@ -3,8 +3,11 @@ module MicroPE.Eval where
 import Control.Monad.Reader
 import Control.Monad.State
 import Data.Bits (complement, shiftL, shiftR, (.&.), (.|.), xor)
-import Data.Char (chr)
+import Data.Char (chr, ord)
+import qualified Data.ByteString as BS
 import qualified Data.IntSet as IS
+import qualified Data.Text as T
+import qualified Data.Text.Encoding as TE
 import qualified System.IO as IO
 
 import MicroPE.Heap.Ptr
@@ -509,11 +512,39 @@ evalDouble mode p = do
                 Lit (LDouble n) -> return (Just n)
                 _ -> error "expected a double"
 
+-- | Decode a UTF-8 byte string.
+evalUTF8 :: Mode -> Decoder String
+evalUTF8 mode p = do
+    result <- evali mode p
+    case result of
+        Stuck -> return Nothing
+        WHNF q -> do
+            node <- gets (MicroPE.Heap.lookup q . heap)
+            case node of
+                Lit (LUStr bytes) ->
+                    case TE.decodeUtf8' (BS.pack (map (fromIntegral . ord) bytes)) of
+                        Right str -> return $ Just (T.unpack str)
+                        Left err  -> error $ "invalid UTF-8: " <> show err
+                _ -> error "fromUTF8: expected a byte string"
+
 -- ** Encoders
 
 -- | Encode a double
 encodeDouble :: Encoder Double
 encodeDouble = MicroPE.Runtime.Machine.alloc . Lit . LDouble
+
+-- | Encode a string as a list of character code points.
+encodeString :: Encoder String
+encodeString str = do
+    consts <- asks snd
+    let nil = prim "K" consts
+        cons = prim "O" consts
+    foldM (addChar cons) nil (reverse str)
+  where
+    addChar cons tailPtr c = do
+        charPtr <- mk_int (ord c)
+        headPtr <- new_app cons charPtr
+        new_app headPtr tailPtr
 
 -- | Encode a Bool, by referring to constant allocated A or K
 encodeBool :: Encoder Bool
@@ -536,6 +567,7 @@ scalarPrimitive :: Mode -> String -> Maybe Operation
 scalarPrimitive mode name = case name of
     "seq"  -> Just $ Scalar 2 $ seqPrimitive mode
     "fp2p" -> Just $ Scalar 1 $ foreignPtr mode
+    "fromUTF8" -> Just $ Scalar 1 $ unary (evalUTF8 mode) encodeString id
     "+"    -> binaryInt (+)
     "-"    -> binaryInt (-)
     "*"    -> binaryInt (*)

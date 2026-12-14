@@ -47,6 +47,7 @@ executable micrope
       REPL.Present
     -- other-extensions:
     build-depends:    base ^>=4.17.2.1,
+                      bytestring,
                       containers,
                       optparse-applicative,
                       mtl,
