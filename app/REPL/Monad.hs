@@ -5,6 +5,7 @@ import Control.Monad.State
 
 import MicroPE.Heap.Ptr
 import MicroPE.Runtime.Machine
+import MicroPE.Runtime.Stats (Stats)
 
 -- | State held by the REPL for the duration of a session
 data REPLSt = REPLSt
@@ -12,6 +13,7 @@ data REPLSt = REPLSt
     , lastResult  :: Maybe Ptr        -- ^ If the last command produced a result on the heap, it
                                       -- is reachable through this pointer.
     , root        :: Ptr              -- ^ The root of the entire program
+    , lastStats   :: Maybe (Stats, Stats) -- ^ Snapshots for the last transform command
     }
 
 -- | Return all the roots that the REPL needs to preserve while
@@ -26,6 +28,7 @@ newREPLSt programRoot names =
     REPLSt { definitions = names
            , lastResult  = Nothing
            , root        = programRoot
+           , lastStats   = Nothing
            }
 
 -- | The REPL monad wraps the underlying Eval monad, and adds a new state component

@@ -2,7 +2,9 @@
 -- defined by the REPL execute module.
 module REPL.Present (renderResult, renderError) where
 
+import qualified Data.Map.Strict as M
 import qualified MicroPE.Eval as E
+import MicroPE.Runtime.Stats (Stats(..))
 import REPL.Commands
 import REPL.Execute
 
@@ -18,6 +20,11 @@ renderResult Collected = "garbage collection complete"
 renderResult (Dumped file) = "wrote graph to " ++ file
 renderResult (Executed (E.Returned p)) = "returned value: " ++ show p ++ " (@result)"
 renderResult (Executed (E.Residual p)) = "residual action: " ++ show p ++ " (@result)"
+renderResult (StatisticsResult s) = unlines $
+    ["dispatches: " ++ show (dispatches s), "rewrites:"] ++
+    ["  " ++ name ++ ": " ++ show n | (name, n) <- M.toAscList (rewrites s)]
+renderResult NoStatistics = "no command statistics available"
+renderResult StatisticsDisabled = "statistics collection is disabled"
 
 renderError :: CommandError -> String
 renderError (Unresolved ref) = "cannot resolve reference: " ++ renderReference ref

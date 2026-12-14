@@ -1,6 +1,7 @@
 module REPL.Execute (Result(..), CommandError(..), executeCommand) where
 
 import Control.Monad.State
+import Control.Monad.Reader (asks)
 import Control.Exception (IOException, try)
 import qualified Data.IntSet as IS
 import qualified Data.Map as M
@@ -12,7 +13,9 @@ import MicroPE.GC (gcWithAdditionalRoots)
 import qualified MicroPE.Heap as H
 import MicroPE.Heap.Ptr (Ptr(..))
 import MicroPE.Node (Node(..))
-import MicroPE.Runtime.Machine (heap)
+import MicroPE.Options (optCollStats)
+import MicroPE.Runtime.Machine (heap, stats)
+import MicroPE.Runtime.Stats (Stats, diffStats, emptyStats)
 import REPL.Commands
 import REPL.Monad
 
@@ -24,6 +27,9 @@ data Result
     | Dumped FilePath         -- ^ Dumped the reachable graph to the filepath.
                               -- NOTE: I should add more info here, for a more interesting
                               -- message (name of graph, size of comb file, etc).
+    | StatisticsResult Stats
+    | NoStatistics
+    | StatisticsDisabled
 
 -- | Different errors that can be encountered while executing commands
 data CommandError
@@ -48,12 +54,35 @@ resolve ref = do
 
 -- | Execute a command. This function dispatches commands to more specific executors.
 executeCommand :: ExecutableCommand -> REPL (Either CommandError Result)
-executeCommand (Query cmd)     = executeQuery cmd
-executeCommand (Transform cmd) = executeTransform cmd
-executeCommand (Manage cmd)    = executeManage cmd
+executeCommand (Query cmd) = executeQuery cmd
+executeCommand (Manage cmd) = executeManage cmd
+executeCommand (Transform cmd) = do
+    before <- lift $ gets stats
+    result <- executeTransform cmd
+    after <- lift $ gets stats
+    case result of
+        Left _ -> return ()
+        Right _ -> modify $ \st ->
+            let previous = case lastStats st of
+                    Nothing -> emptyStats
+                    Just _  -> before
+            in st { lastStats = Just (previous, after) }
+    return result
 
 -- | Execute query commands
 executeQuery :: QueryCommand -> REPL (Either CommandError Result)
+executeQuery (Statistics diff) = do
+    enabled <- lift $ asks (optCollStats . fst)
+    snapshots <- gets lastStats
+    return $ Right $
+        if not enabled
+        then StatisticsDisabled
+        else case snapshots of
+            Nothing -> NoStatistics
+            Just (before, after) -> StatisticsResult $
+                if diff
+                    then diffStats after before
+                    else after
 executeQuery (Size ref) = withReference ref $ \p -> do
     h <- lift $ gets heap
     return $ GraphSize ref (IS.size (reachable h [p] IS.empty))

@@ -25,6 +25,7 @@ data ExecutableCommand
 data QueryCommand
     = Size Reference          -- ^ What is the size of the graph reachable from the reference?
     | Dump Reference FilePath -- ^ Write the reachable graph as a combinator file
+    | Statistics Bool         -- ^ Statistics after the last command, or its contribution
     deriving Show
 
 -- | Commands that transform the graph in some way

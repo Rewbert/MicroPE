@@ -13,10 +13,12 @@ parseCommand line = case words line of
     ["dump", ref, file] -> Execute . Query . (`Dump` file) <$> reference ref
     ["execio", mode, ref] -> Execute . Transform <$> (ExecIO <$> reference ref <*> parseMode mode)
     ["gc"] -> Right (Execute (Manage GC))
+    ["stats"] -> Right (Execute (Query (Statistics False)))
+    ["stats", "diff"] -> Right (Execute (Query (Statistics True)))
     ["quit"] -> Right Quit
     [":q"] -> Right Quit
     [] -> Left "empty command"
-    _ -> Left "usage: size REF | dump REF FILE | execio (run|specialise) REF | gc | quit"
+    _ -> Left "usage: size REF | dump REF FILE | execio (run|specialise) REF | gc | stats [diff] | quit"
   where
     parseMode "run" = Right Run
     parseMode "specialise" = Right Specialise
