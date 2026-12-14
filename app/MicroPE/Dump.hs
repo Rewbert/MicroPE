@@ -20,46 +20,92 @@ import MicroPE.Node
 -- | Errors that may be reported are simply strings
 type DumpError = String
 
+type ReferenceCounts = IM.IntMap Int
+type AppLabels = IM.IntMap Int
+
 -- | Serialize the graph reachable from a root in combinator format.
 dumpComb :: H.Heap -> Ptr -> Either DumpError T.Text
 dumpComb h root = do
-    (r, (labels, defs)) <- runStateT (reference root) (IM.empty, [])
+    counts <- countReferences h root
+    (r, labelCount) <- emitRoot h counts root
 
     let header   = [ fromString "v7.0"
-                   , fromString (show (IM.size labels))]
-        contents = header ++ reverse defs ++ [r, singleton '}']
+                   , fromString (show labelCount)]
+        contents = header ++ [r <> singleton '}']
 
     return $ toLazyText $ foldMap (<> singleton '\n') contents
+
+-- | Emit the root expression and return the number of labels it defines.
+emitRoot :: H.Heap -> ReferenceCounts -> Ptr -> Either DumpError (Builder, Int)
+emitRoot h counts root = do
+    (r, labels) <- runStateT (reference h counts mempty root) IM.empty
+    return (r, IM.size labels)
+
+-- | Emit an expression, defining shared applications at their first use.
+reference :: H.Heap -> ReferenceCounts -> Builder -> Ptr
+          -> StateT AppLabels (Either DumpError) Builder
+reference h counts afterLabel p = do
+    (Ptr i, n) <- lift (follow h p)
+    case n of
+        App f a
+            -- if the application node is referenced more than once, it is emitted
+            -- as a label
+            | IM.findWithDefault 0 i counts > 1 -> do
+                labels <- get
+                case IM.lookup i labels of
+                    Just label ->
+                        return (singleton '_' <> fromString (show label) <> singleton ' ')
+                    Nothing -> do
+                        let label = IM.size labels
+                        -- Reserve the label before descending so back edges can use it.
+                        put $ IM.insert i label labels
+                        body <- application f a
+                        -- The runtime expects a space after the label number.
+                        return (body <> singleton ':'
+                                     <> fromString (show label)
+                                     <> singleton ' ' <> afterLabel)
+            | otherwise -> application f a
+        Lit l -> lift ((<> singleton ' ') <$> literal l)
+        Array _ -> lift (Left ("cannot dump array at " ++ show i))
+        Dummy _ -> lift (Left ("cannot dump dummy at " ++ show i))
+        Ind _ -> lift (Left "unexpected indirection")
   where
-    -- | Follow indirections, detecting cycles and unallocated cells.
-    follow :: IS.IntSet -> Ptr -> Either DumpError (Ptr, Node)
-    follow seen p@(Ptr i)
+    application :: Ptr -> Ptr -> StateT AppLabels (Either DumpError) Builder
+    application f a = do
+        fun <- reference h counts (singleton '\n') f
+        arg <- reference h counts (singleton '\n') a
+        return (fun <> arg <> fromString "@ ")
+
+-- | Count references to each application, visiting its children only once.
+countReferences :: H.Heap -> Ptr -> Either DumpError (IM.IntMap Int)
+countReferences h root = execStateT (go root) IM.empty
+  where
+    go :: Ptr -> StateT ReferenceCounts (Either DumpError) ()
+    go p = do
+        (Ptr i, n) <- lift (follow h p)
+        case n of
+            App f a -> do
+                counts <- get
+                -- inserts (i, 1) if it was not already present
+                put $ IM.insertWith (+) i 1 counts
+
+                -- if i was not already in the map, we visit the
+                -- children.
+                unless (IM.member i counts) $ do
+                    go f
+                    go a
+            _ -> return ()
+
+-- | Follow indirections, detecting cycles and unallocated cells.
+follow :: H.Heap -> Ptr -> Either DumpError (Ptr, Node)
+follow h = go IS.empty
+  where
+    go seen p@(Ptr i)
         | IS.member i seen = Left ("indirection cycle at " ++ show p)
         | otherwise = case H.safeLookup p h of
             Nothing -> Left ("unallocated cell: " ++ show p)
-            Just (Ind q) -> follow (IS.insert i seen) q
+            Just (Ind q) -> go (IS.insert i seen) q
             Just n -> Right (p, n)
-
-    -- | Emit a reference, recording definitions for application nodes.
-    reference :: Ptr -> StateT (IM.IntMap Int, [Builder]) (Either DumpError) Builder
-    reference p = do
-        (Ptr i, n) <- lift (follow IS.empty p)
-        case n of
-            App f a -> do
-                (labels, defs) <- get
-                case IM.lookup i labels of
-                    Just label -> return (singleton '_' <> fromString (show label))
-                    Nothing -> do
-                        let label = IM.size labels
-                        put (IM.insert i label labels, defs)
-                        fun <- reference f
-                        arg <- reference a
-                        modify $ \(ls, ds) -> (ls, (fun <> singleton ' ' <> arg <> fromString " @ :" <> fromString (show label)) : ds)
-                        return (singleton '_' <> fromString (show label))
-            Lit l -> lift (literal l)
-            Array _ -> lift (Left ("cannot dump array at " ++ show i))
-            Dummy _ -> lift (Left ("cannot dump dummy at " ++ show i))
-            Ind _ -> lift (Left "unexpected indirection")
 
 -- | Encode a literal in combinator format.
 literal :: Lit -> Either DumpError Builder
