@@ -23,6 +23,7 @@ import REPL.Monad
 -- | Different results of REPL commands, to be rendered at the callers whim
 data Result
     = Rendered String         -- ^ Rendered combinator expression
+    | CellContents Ptr Node   -- ^ The node stored at a cell
     | GraphSize Reference Int -- ^ The referenced graph had this size
     | Collected               -- ^ Garbage was collected
     | Executed E.Outcome      -- ^ Something was executed, with this outcome
@@ -93,6 +94,14 @@ executeQuery (Render ref) = do
         Just p -> do
             h <- lift $ gets heap
             return $ either (Left . RenderFailed) (Right . Rendered) (renderGraph h p)
+executeQuery (Cell ref) = do
+    ptr <- resolve ref
+    h <- lift $ gets heap
+    return $ case ptr of
+        Nothing -> Left (Unresolved ref)
+        Just p -> case H.safeLookup p h of
+            Nothing -> Left (Unresolved ref)
+            Just node -> Right (CellContents p node)
 executeQuery (Size ref) = withReference ref $ \p -> do
     h <- lift $ gets heap
     return $ GraphSize ref (IS.size (reachable h [p] IS.empty))

@@ -16,6 +16,7 @@ renderReference LastResult = "@result"
 
 renderResult :: Result -> String
 renderResult (Rendered expression) = expression
+renderResult (CellContents ptr node) = show ptr ++ " -> " ++ show node
 renderResult (GraphSize ref n) = "size of " ++ renderReference ref ++ ": " ++ show n ++ " cells"
 renderResult Collected = "garbage collection complete"
 renderResult (Dumped file) = "wrote graph to " ++ file
