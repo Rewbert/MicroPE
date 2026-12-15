@@ -42,6 +42,7 @@ data CommandError
     = Unresolved Reference -- ^ The reference could not be resolved
     | RenderFailed String  -- ^ An error was encountered while rendering the graph
     | DumpFailed String    -- ^ An error was encountered while dumping the graph
+    | NotApplication Reference -- ^ The referenced node is not an application
 
 -- | Resolve a reference to a heap pointer
 resolve :: Reference -> REPL (Maybe Ptr)
@@ -105,6 +106,8 @@ executeQuery (Cell ref) = do
         Just p -> case H.safeLookup p h of
             Nothing -> Left (Unresolved ref)
             Just node -> Right (CellContents p node)
+executeQuery (Fun ref) = applicationComponent ref (\f _ -> f)
+executeQuery (Arg ref) = applicationComponent ref (\_ a -> a)
 executeQuery (Size ref) = withReference ref $ \p -> do
     h <- lift $ gets heap
     return $ GraphSize ref (IS.size (reachable h [p] IS.empty))
@@ -119,6 +122,25 @@ executeQuery (Dump ref file) = do
                 Right contents -> do
                     result <- liftIO $ try (T.writeFile file contents) :: REPL (Either IOException ())
                     return $ either (Left . DumpFailed . show) (const (Right (Dumped file))) result
+
+-- | Resolve the reference to an underlying application node, and apply the selector
+-- to it to select one of the nodes. Errors are returned if the node is not an application
+-- node, the reference cannot be resolved, etc.
+applicationComponent :: Reference -> (Ptr -> Ptr -> Ptr) -> REPL (Either CommandError Result)
+applicationComponent ref select = do
+    ptr <- resolve ref
+    h <- lift $ gets heap
+    case ptr of
+        Nothing -> return $ Left (Unresolved ref)
+        Just p -> case H.lookup p h of
+            App f a -> do
+                let component = select f a
+                case H.safeLookup component h of
+                    Nothing -> return $ Left (Unresolved (ByCell component))
+                    Just node -> do
+                        modify $ \st -> st { lastResult = Just component }
+                        return $ Right (CellContents component node)
+            _ -> return $ Left (NotApplication ref)
 
 -- | Execute transform commands
 executeTransform :: TransformCommand -> REPL (Either CommandError Result)

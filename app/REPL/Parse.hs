@@ -12,6 +12,8 @@ parseCommand :: String -> Either String Command
 parseCommand line = case words line of
     ["render", ref] -> Execute . Query . Render <$> reference ref
     ["cell", ref] -> Execute . Query . Cell <$> reference ref
+    ["fun", ref] -> Execute . Query . Fun <$> reference ref
+    ["arg", ref] -> Execute . Query . Arg <$> reference ref
     ["size", ref] -> Execute . Query . Size <$> reference ref
     ["dump", ref, file] -> Execute . Query . (`Dump` file) <$> reference ref
     ["execio", mode, ref] -> Execute . Transform <$> (ExecIO <$> reference ref <*> parseMode mode)
@@ -24,7 +26,7 @@ parseCommand line = case words line of
     ["quit"] -> Right Quit
     [":q"] -> Right Quit
     [] -> Left "empty command"
-    _ -> Left "usage: render REF | cell REF | size REF | dump REF FILE | execio (run|specialise) REF | specialise REF ARITY | specialiseio REF ARITY | update REF NODE | gc | stats [diff] | quit"
+    _ -> Left "usage: render REF | cell REF | fun REF | arg REF | size REF | dump REF FILE | execio (run|specialise) REF | specialise REF ARITY | specialiseio REF ARITY | update REF NODE | gc | stats [diff] | quit"
   where
     parseMode "run" = Right Run
     parseMode "specialise" = Right Specialise

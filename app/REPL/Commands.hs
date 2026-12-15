@@ -26,6 +26,8 @@ data ExecutableCommand
 data QueryCommand
     = Render Reference        -- ^ Render the reachable combinator expression
     | Cell Reference          -- ^ Inspect the node stored in a cell
+    | Fun Reference           -- ^ Inspect the function of an application
+    | Arg Reference           -- ^ Inspect the argument of an application
     | Size Reference          -- ^ What is the size of the graph reachable from the reference?
     | Dump Reference FilePath -- ^ Write the reachable graph as a combinator file
     | Statistics Bool         -- ^ Statistics after the last command, or its contribution

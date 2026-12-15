@@ -34,3 +34,4 @@ renderError :: CommandError -> String
 renderError (Unresolved ref) = "cannot resolve reference: " ++ renderReference ref
 renderError (RenderFailed err) = "cannot render graph: " ++ err
 renderError (DumpFailed err) = "cannot dump graph: " ++ err
+renderError (NotApplication ref) = "not an application: " ++ renderReference ref
