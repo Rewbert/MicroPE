@@ -3,6 +3,7 @@
 module REPL.Present (renderResult, renderError) where
 
 import qualified Data.Map.Strict as M
+import qualified Data.Text.Lazy as T
 import qualified MicroPE.Eval as E
 import MicroPE.Runtime.Stats (Stats(..))
 import REPL.Commands
@@ -29,9 +30,12 @@ renderResult (StatisticsResult s) = unlines $
 renderResult NoStatistics = "no command statistics available"
 renderResult StatisticsDisabled = "statistics collection is disabled"
 renderResult (Updated ptr node) = show ptr ++ " -> " ++ show node
+renderResult (DotRendered contents) = T.unpack contents
+renderResult (DotWritten file) = "wrote graph to " ++ file
 
 renderError :: CommandError -> String
 renderError (Unresolved ref) = "cannot resolve reference: " ++ renderReference ref
 renderError (RenderFailed err) = "cannot render graph: " ++ err
 renderError (DumpFailed err) = "cannot dump graph: " ++ err
 renderError (NotApplication ref) = "not an application: " ++ renderReference ref
+renderError (DotFailed err) = "cannot produce DOT graph: " ++ err

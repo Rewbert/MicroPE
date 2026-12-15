@@ -1,6 +1,8 @@
 module REPL.Parse (parseCommand) where
 
 import Data.List (stripPrefix)
+import Data.Char (toLower)
+import System.FilePath (takeExtension)
 import Text.Read (readMaybe)
 
 import MicroPE.Eval (Mode(..))
@@ -16,6 +18,8 @@ parseCommand line = case words line of
     ["arg", ref] -> Execute . Query . Arg <$> reference ref
     ["size", ref] -> Execute . Query . Size <$> reference ref
     ["dump", ref, file] -> Execute . Query . (`Dump` file) <$> reference ref
+    ["dot", ref] -> Execute . Query . (`Dot` Nothing) <$> reference ref
+    ["dot", ref, file] -> Execute . Query <$> (Dot <$> reference ref <*> (Just . (,) file <$> dotFormat file))
     ["execio", mode, ref] -> Execute . Transform <$> (ExecIO <$> reference ref <*> parseMode mode)
     ["specialise", ref, n] -> Execute . Transform <$> (SpecialiseGraph <$> reference ref <*> arity n)
     ["specialiseio", ref, n] -> Execute . Transform <$> (SpecialiseIO <$> reference ref <*> arity n)
@@ -26,7 +30,7 @@ parseCommand line = case words line of
     ["quit"] -> Right Quit
     [":q"] -> Right Quit
     [] -> Left "empty command"
-    _ -> Left "usage: render REF | cell REF | fun REF | arg REF | size REF | dump REF FILE | execio (run|specialise) REF | specialise REF ARITY | specialiseio REF ARITY | update REF NODE | gc | stats [diff] | quit"
+    _ -> Left "usage: render REF | cell REF | fun REF | arg REF | size REF | dump REF FILE | dot REF [FILE.png|FILE.pdf] | execio (run|specialise) REF | specialise REF ARITY | specialiseio REF ARITY | update REF NODE | gc | stats [diff] | quit"
   where
     parseMode "run" = Right Run
     parseMode "specialise" = Right Specialise
@@ -34,6 +38,10 @@ parseCommand line = case words line of
     arity s = case readMaybe s of
         Just n | n >= 0 -> Right n
         _ -> Left "arity must be a non-negative integer"
+    dotFormat file = case map toLower (takeExtension file) of
+        ".png" -> Right PNG
+        ".pdf" -> Right PDF
+        _ -> Left "dot output file must have a .png or .pdf extension"
 
 updateNode :: String -> Either String UpdateNode
 updateNode ('#':s) = case readMaybe s of

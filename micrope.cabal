@@ -21,6 +21,7 @@ executable micrope
     other-modules:
       MicroPE.Node
       MicroPE.Dump
+      MicroPE.Dot
       MicroPE.Graph
       MicroPE.Render
       MicroPE.Heap
@@ -56,6 +57,8 @@ executable micrope
                       mtl,
                       haskeline,
                       directory,
+                      filepath,
+                      process,
                       text
     hs-source-dirs:   app
     default-language: Haskell2010

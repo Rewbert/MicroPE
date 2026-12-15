@@ -6,9 +6,13 @@ import Control.Exception (IOException, try)
 import qualified Data.IntSet as IS
 import qualified Data.Map as M
 import qualified Data.Text.Lazy.IO as T
+import qualified Data.Text.Lazy as Text
+import System.Exit (ExitCode(..))
+import System.Process (proc, readCreateProcessWithExitCode)
 
 import qualified MicroPE.Eval as E
 import MicroPE.Dump (dumpComb)
+import MicroPE.Dot (renderDot)
 import MicroPE.Render (renderGraph)
 import MicroPE.GC (gcWithAdditionalRoots)
 import qualified MicroPE.Heap as H
@@ -36,6 +40,8 @@ data Result
     | NoStatistics
     | StatisticsDisabled
     | Updated Ptr Node
+    | DotRendered Text.Text
+    | DotWritten FilePath
 
 -- | Different errors that can be encountered while executing commands
 data CommandError
@@ -43,6 +49,7 @@ data CommandError
     | RenderFailed String  -- ^ An error was encountered while rendering the graph
     | DumpFailed String    -- ^ An error was encountered while dumping the graph
     | NotApplication Reference -- ^ The referenced node is not an application
+    | DotFailed String
 
 -- | Resolve a reference to a heap pointer
 resolve :: Reference -> REPL (Maybe Ptr)
@@ -122,6 +129,29 @@ executeQuery (Dump ref file) = do
                 Right contents -> do
                     result <- liftIO $ try (T.writeFile file contents) :: REPL (Either IOException ())
                     return $ either (Left . DumpFailed . show) (const (Right (Dumped file))) result
+executeQuery (Dot ref destination) = do
+    ptr <- resolve ref
+    case ptr of
+        Nothing -> return $ Left (Unresolved ref)
+        Just p -> do
+            h <- lift $ gets heap
+            case renderDot h p of
+                Left err -> return $ Left (DotFailed err)
+                Right contents -> case destination of
+                    Nothing -> return $ Right (DotRendered contents)
+                    Just (file, format) -> do
+                        let formatArg = case format of
+                                PNG -> "-Tpng"
+                                PDF -> "-Tpdf"
+
+                        result <- liftIO $ try (readCreateProcessWithExitCode
+                            (proc "dot" [formatArg, "-o", file]) (Text.unpack contents))
+                            :: REPL (Either IOException (ExitCode, String, String))
+
+                        return $ case result of
+                            Left err -> Left (DotFailed (show err))
+                            Right (ExitSuccess, _, _) -> Right (DotWritten file)
+                            Right (code, _, err) -> Left (DotFailed ("dot exited with " ++ show code ++ ": " ++ err))
 
 -- | Resolve the reference to an underlying application node, and apply the selector
 -- to it to select one of the nodes. Errors are returned if the node is not an application

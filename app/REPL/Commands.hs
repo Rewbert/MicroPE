@@ -30,8 +30,11 @@ data QueryCommand
     | Arg Reference           -- ^ Inspect the argument of an application
     | Size Reference          -- ^ What is the size of the graph reachable from the reference?
     | Dump Reference FilePath -- ^ Write the reachable graph as a combinator file
+    | Dot Reference (Maybe (FilePath, DotFormat)) -- ^ Display DOT or write an image
     | Statistics Bool         -- ^ Statistics after the last command, or its contribution
     deriving Show
+
+data DotFormat = PNG | PDF deriving Show
 
 -- | Commands that transform the graph in some way
 data TransformCommand
