@@ -8,6 +8,7 @@ import Options.Applicative
 data Options = Options
     { optHashCons  :: Bool -- ^ Should hash consing be enabled?
     , optCollStats :: Bool -- ^ Should the PE collect statistics as it runs?
+    , optLeaveFromUTF8 :: Bool -- ^ Leave fromUTF8 applications during specialisation
 
     , optITLow    :: Int -- ^ Low bound for the int table
     , optITHigh   :: Int -- ^ High bound for the int table
@@ -27,6 +28,9 @@ optionsP = Options
           (  long "dont-collect-statistics"
           <> showDefault
           <> help "Should the partial evaluator collect statistics, such as reduction count and GC count?")
+    <*> switch
+          (  long "leave-from-utf8"
+          <> help "Leave fromUTF8 applications during specialisation" )
     <*> option auto
           (  long "int-table-low"
           <> showDefault

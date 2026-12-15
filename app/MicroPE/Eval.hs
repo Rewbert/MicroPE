@@ -14,6 +14,7 @@ import MicroPE.Heap.Ptr
 import MicroPE.ArrayHeap.Ptr
 import MicroPE.Heap
 import MicroPE.Node
+import MicroPE.Options (optLeaveFromUTF8)
 import MicroPE.Runtime.Program
 import MicroPE.Runtime.Machine
 import MicroPE.Runtime.Stats (recordDispatch, recordRewrite)
@@ -494,6 +495,16 @@ foreignPtr mode [p] = do
         Nothing -> return PrimitiveBlocked
 foreignPtr _ _ = error "invalid arguments to fp2p"
 
+-- | Optionally retain fromUTF8 while specialising its argument to WHNF.
+fromUTF8Primitive :: Mode -> Primitive
+fromUTF8Primitive mode args = do
+    leave <- asks (optLeaveFromUTF8 . fst)
+    case (mode, leave, args) of
+        (Specialise, True, [x]) -> do
+            _ <- evali Specialise x
+            return PrimitiveBlocked
+        _ -> unary (evalUTF8 mode) encodeString id args
+
 -- ** Decoders
 
 -- | Decode an Int
@@ -587,7 +598,7 @@ scalarPrimitive :: Mode -> String -> Maybe Operation
 scalarPrimitive mode name = case name of
     "seq"  -> Just $ Scalar 2 $ seqPrimitive mode
     "fp2p" -> Just $ Scalar 1 $ foreignPtr mode
-    "fromUTF8" -> Just $ Scalar 1 $ unary (evalUTF8 mode) encodeString id
+    "fromUTF8" -> Just $ Scalar 1 $ fromUTF8Primitive mode
     "+"    -> binaryInt (+)
     "-"    -> binaryInt (-)
     "*"    -> binaryInt (*)
