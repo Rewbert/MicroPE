@@ -15,6 +15,7 @@ data Options = Options
     , optInput    :: FilePath -- ^ Path to the input file to partially evaluate
     , optNameFile :: FilePath -- ^ Path to the .names file that associates the combinator
                               -- labels in the input files to their readable names
+    , optBatch    :: Bool -- ^ Read commands from standard input without a prompt
     } deriving Show
 
 optionsP :: Parser Options
@@ -44,6 +45,9 @@ optionsP = Options
           (  long "names"
           <> metavar "FILE"
           <> help "Program to partially evaluate" )
+    <*> switch
+          (  long "batch"
+          <> help "Read REPL commands from standard input" )
 
 -- TODO there should be some checks here, e.g. verifying the bounds of the int table
 parseOptions :: IO Options

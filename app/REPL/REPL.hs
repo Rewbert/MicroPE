@@ -1,10 +1,11 @@
-module REPL.REPL (repl, module REPL.Monad) where
+module REPL.REPL (repl, batch, module REPL.Monad) where
 
 import Control.Monad.IO.Class
 import Control.Monad.State (gets, lift)
 import Data.List (isPrefixOf)
 import qualified Data.Map as M
 import System.Console.Haskeline
+import System.IO (hIsEOF, hPutStrLn, stderr, stdin)
 
 import REPL.Commands
 import REPL.Execute
@@ -53,7 +54,28 @@ loop = do
     case cmd of
         Nothing -> return ()
         Just Quit -> return ()
-        Just (Execute command) -> lift (runCommand command) >> loop
+        Just (Execute command) -> do
+            result <- lift (runCommand command)
+            outputStrLn (either id id result)
+            loop
+
+-- | Execute commands from standard input, stopping at the first error.
+batch :: REPL Bool
+batch = do
+    eof <- liftIO $ hIsEOF stdin
+    if eof then return True else do
+        line <- liftIO getLine
+        if null (words line) then batch else
+            case parseCommand line of
+                Left err -> failBatch err
+                Right Quit -> return True
+                Right (Execute command) -> do
+                    result <- runCommand command
+                    case result of
+                        Left err -> failBatch err
+                        Right output -> liftIO (putStrLn output) >> batch
+  where
+    failBatch err = liftIO (hPutStrLn stderr err) >> return False
 
 -- | Read and parse the next command, returning Nothing on end of input.
 nextCommand :: InputT REPL (Maybe Command)
@@ -68,7 +90,7 @@ nextCommand = do
                 Right cmd -> return (Just cmd)
 
 -- | Execute the command and render the result
-runCommand :: ExecutableCommand -> REPL ()
+runCommand :: ExecutableCommand -> REPL (Either String String)
 runCommand cmd = do
     result <- executeCommand cmd
-    liftIO $ putStrLn $ either renderError renderResult result
+    return $ either (Left . renderError) (Right . renderResult) result

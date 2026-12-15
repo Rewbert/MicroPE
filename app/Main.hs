@@ -1,6 +1,7 @@
 module Main (main) where
 
 import qualified Data.Map as M
+import System.Exit (exitFailure)
 
 import MicroPE.Options
 import MicroPE.Load
@@ -12,14 +13,13 @@ import REPL.REPL
 main :: IO ()
 main = do
     opts <- parseOptions
-    print opts
-
     (program, machine, root, nameMap) <- load opts
 
-    m' <- runTheRepl opts root nameMap (known program) machine
-    return ()
+    success <- runTheRepl opts root nameMap (known program) machine
+    if success then return () else exitFailure
 
-runTheRepl :: Options -> Ptr -> M.Map String Ptr -> Known -> Machine -> IO Machine
+runTheRepl :: Options -> Ptr -> M.Map String Ptr -> Known -> Machine -> IO Bool
 runTheRepl opts root nameMap known machine = do
-    ((), m') <- runEval (runREPL repl (newREPLSt root nameMap)) (opts, known) machine
-    return m'
+    let session = if optBatch opts then batch else repl >> return True
+    (success, _) <- runEval (runREPL session (newREPLSt root nameMap)) (opts, known) machine
+    return success
