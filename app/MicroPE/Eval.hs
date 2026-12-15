@@ -233,11 +233,26 @@ specialiseAction m = do
 
 -- | Given a pointer to a 1-ary IO-monad continuation, apply our trick to it
 specialiseCont :: Ptr -> Eval Ptr
-specialiseCont k = do
-    (name, d) <- freshDummy
-    body      <- new_app k d
-    residual  <- specialiseAction body
-    abstract name residual
+specialiseCont k = specialiseIO k 1
+
+-- | Specialise a graph by applying and abstracting over fresh arguments.
+specialise :: Ptr -> Int -> Eval Ptr
+specialise = specialiseWith $ \body -> do
+    _ <- evali Specialise body
+    return body
+
+-- | Specialise a graph whose result is an IO action.
+specialiseIO :: Ptr -> Int -> Eval Ptr
+specialiseIO = specialiseWith specialiseAction
+
+specialiseWith :: (Ptr -> Eval Ptr) -> Ptr -> Int -> Eval Ptr
+specialiseWith reduceBody root n
+    | n < 0 = error "specialise: negative arity"
+    | otherwise = do
+        dummies <- replicateM n freshDummy
+        body <- foldM new_app root (map snd dummies)
+        residual <- reduceBody body
+        foldM (flip abstract) residual (reverse (map fst dummies))
 
 -- | Build "IO.return @ v"
 mkReturn :: Ptr -> Eval Ptr
