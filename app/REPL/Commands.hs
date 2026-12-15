@@ -2,6 +2,7 @@ module REPL.Commands where
 
 import MicroPE.Eval (Mode)
 import MicroPE.Heap.Ptr (Ptr)
+import MicroPE.Node (Lit)
 
 -- | How to reference a part of the graph
 data Reference
@@ -34,6 +35,13 @@ data QueryCommand
 data TransformCommand
     = ExecIO Reference Mode -- ^ Call the executor on the graph pointer to by the
                             -- reference, with the given mode.
+    | Update Reference UpdateNode -- ^ Update a cell; cycles are not checked
+
+-- | Representation of a node to write to a cell
+data UpdateNode
+    = UpdateLit Lit                 -- ^ Plain literal
+    | UpdateInd Reference           -- ^ Indirection node
+    | UpdateApp Reference Reference -- ^ Application node
 
 -- | Commands that perform some kind of management tasks
 data ManageCommand

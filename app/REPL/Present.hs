@@ -27,6 +27,7 @@ renderResult (StatisticsResult s) = unlines $
     ["  " ++ name ++ ": " ++ show n | (name, n) <- M.toAscList (rewrites s)]
 renderResult NoStatistics = "no command statistics available"
 renderResult StatisticsDisabled = "statistics collection is disabled"
+renderResult (Updated ptr node) = show ptr ++ " -> " ++ show node
 
 renderError :: CommandError -> String
 renderError (Unresolved ref) = "cannot resolve reference: " ++ renderReference ref

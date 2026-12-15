@@ -16,6 +16,7 @@ import MicroPE.Heap.Ptr (Ptr(..))
 import MicroPE.Node (Node(..))
 import MicroPE.Options (optCollStats)
 import MicroPE.Runtime.Machine (heap, stats)
+import qualified MicroPE.Runtime.Machine as Machine
 import MicroPE.Runtime.Stats (Stats, diffStats, emptyStats)
 import REPL.Commands
 import REPL.Monad
@@ -33,6 +34,7 @@ data Result
     | StatisticsResult Stats
     | NoStatistics
     | StatisticsDisabled
+    | Updated Ptr Node
 
 -- | Different errors that can be encountered while executing commands
 data CommandError
@@ -126,6 +128,28 @@ executeTransform (ExecIO ref mode) = withReference ref $ \p -> do
             E.Residual r -> r
     modify $ \st -> st { lastResult = Just result }
     return $ Executed outcome
+executeTransform (Update ref newNode) = do
+    target <- resolve ref
+    case target of
+        Nothing -> return $ Left (Unresolved ref)
+        Just p -> do
+            node <- resolveNode newNode
+            case node of
+                Left err -> return $ Left err
+                Right n -> do
+                    lift $ Machine.update p n
+                    return $ Right (Updated p n)
+
+resolveNode :: UpdateNode -> REPL (Either CommandError Node)
+resolveNode (UpdateLit lit) = return $ Right (Lit lit)
+resolveNode (UpdateInd ref) = fmap Ind <$> resolveNodeReference ref
+resolveNode (UpdateApp fun arg) = do
+    f <- resolveNodeReference fun
+    a <- resolveNodeReference arg
+    return $ App <$> f <*> a
+
+resolveNodeReference :: Reference -> REPL (Either CommandError Ptr)
+resolveNodeReference ref = maybe (Left (Unresolved ref)) Right <$> resolve ref
 
 -- | Execute management commands
 executeManage :: ManageCommand -> REPL (Either CommandError Result)

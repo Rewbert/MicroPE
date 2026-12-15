@@ -5,6 +5,7 @@ import Text.Read (readMaybe)
 
 import MicroPE.Eval (Mode(..))
 import MicroPE.Heap.Ptr (Ptr(..))
+import MicroPE.Node (Lit(..))
 import REPL.Commands
 
 parseCommand :: String -> Either String Command
@@ -14,17 +15,38 @@ parseCommand line = case words line of
     ["size", ref] -> Execute . Query . Size <$> reference ref
     ["dump", ref, file] -> Execute . Query . (`Dump` file) <$> reference ref
     ["execio", mode, ref] -> Execute . Transform <$> (ExecIO <$> reference ref <*> parseMode mode)
+    ["update", ref, node] -> Execute . Transform <$> (Update <$> reference ref <*> updateNode node)
     ["gc"] -> Right (Execute (Manage GC))
     ["stats"] -> Right (Execute (Query (Statistics False)))
     ["stats", "diff"] -> Right (Execute (Query (Statistics True)))
     ["quit"] -> Right Quit
     [":q"] -> Right Quit
     [] -> Left "empty command"
-    _ -> Left "usage: render REF | cell REF | size REF | dump REF FILE | execio (run|specialise) REF | gc | stats [diff] | quit"
+    _ -> Left "usage: render REF | cell REF | size REF | dump REF FILE | execio (run|specialise) REF | update REF NODE | gc | stats [diff] | quit"
   where
     parseMode "run" = Right Run
     parseMode "specialise" = Right Specialise
     parseMode _ = Left "mode must be run or specialise"
+
+updateNode :: String -> Either String UpdateNode
+updateNode ('#':s) = case readMaybe s of
+    Just i -> Right (UpdateLit (LInt i))
+    Nothing -> Left "invalid integer literal"
+updateNode ('&':s) = case readMaybe s of
+    Just d -> Right (UpdateLit (LDouble d))
+    Nothing -> Left "invalid double literal"
+updateNode ('^':s)
+    | not (null s) = Right (UpdateLit (LForImp s))
+    | otherwise = Left "invalid foreign import"
+updateNode ('*':s@(_:_)) = UpdateInd <$> reference s
+updateNode s = case splitApplication s of
+    (f, '@':a) | not (null f) && not (null a) -> UpdateApp <$> reference f <*> reference a
+    (_, '@':_) -> Left "invalid application node"
+    _ | not (null s) -> Right (UpdateLit (LPrim s))
+      | otherwise -> Left "invalid node"
+  where
+    splitApplication ('@':rest) = let (f, a) = break (== '@') rest in ('@':f, a)
+    splitApplication str = break (== '@') str
 
 -- | Resolves a named graph into a Reference.
 -- Accepted names are
@@ -35,6 +57,7 @@ parseCommand line = case words line of
 reference :: String -> Either String Reference
 reference "@root" = Right ProgramRoot
 reference "@result" = Right LastResult
+reference "" = Left "invalid reference"
 reference s = case stripPrefix "ptr<" s of
     Just rest -> case reverse rest of
         '>':digits -> case readMaybe (reverse digits) of
