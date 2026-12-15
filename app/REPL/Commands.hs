@@ -23,7 +23,8 @@ data ExecutableCommand
 
 -- | Commands that query the REPL for information about the loaded graph
 data QueryCommand
-    = Size Reference          -- ^ What is the size of the graph reachable from the reference?
+    = Render Reference        -- ^ Render the reachable combinator expression
+    | Size Reference          -- ^ What is the size of the graph reachable from the reference?
     | Dump Reference FilePath -- ^ Write the reachable graph as a combinator file
     | Statistics Bool         -- ^ Statistics after the last command, or its contribution
     deriving Show

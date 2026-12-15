@@ -9,6 +9,7 @@ import qualified Data.Text.Lazy.IO as T
 
 import qualified MicroPE.Eval as E
 import MicroPE.Dump (dumpComb)
+import MicroPE.Render (renderGraph)
 import MicroPE.GC (gcWithAdditionalRoots)
 import qualified MicroPE.Heap as H
 import MicroPE.Heap.Ptr (Ptr(..))
@@ -21,7 +22,8 @@ import REPL.Monad
 
 -- | Different results of REPL commands, to be rendered at the callers whim
 data Result
-    = GraphSize Reference Int -- ^ The referenced graph had this size
+    = Rendered String         -- ^ Rendered combinator expression
+    | GraphSize Reference Int -- ^ The referenced graph had this size
     | Collected               -- ^ Garbage was collected
     | Executed E.Outcome      -- ^ Something was executed, with this outcome
     | Dumped FilePath         -- ^ Dumped the reachable graph to the filepath.
@@ -34,6 +36,7 @@ data Result
 -- | Different errors that can be encountered while executing commands
 data CommandError
     = Unresolved Reference -- ^ The reference could not be resolved
+    | RenderFailed String  -- ^ An error was encountered while rendering the graph
     | DumpFailed String    -- ^ An error was encountered while dumping the graph
 
 -- | Resolve a reference to a heap pointer
@@ -83,6 +86,13 @@ executeQuery (Statistics diff) = do
                 if diff
                     then diffStats after before
                     else after
+executeQuery (Render ref) = do
+    ptr <- resolve ref
+    case ptr of
+        Nothing -> return $ Left (Unresolved ref)
+        Just p -> do
+            h <- lift $ gets heap
+            return $ either (Left . RenderFailed) (Right . Rendered) (renderGraph h p)
 executeQuery (Size ref) = withReference ref $ \p -> do
     h <- lift $ gets heap
     return $ GraphSize ref (IS.size (reachable h [p] IS.empty))

@@ -15,6 +15,7 @@ renderReference ProgramRoot = "@root"
 renderReference LastResult = "@result"
 
 renderResult :: Result -> String
+renderResult (Rendered expression) = expression
 renderResult (GraphSize ref n) = "size of " ++ renderReference ref ++ ": " ++ show n ++ " cells"
 renderResult Collected = "garbage collection complete"
 renderResult (Dumped file) = "wrote graph to " ++ file
@@ -28,4 +29,5 @@ renderResult StatisticsDisabled = "statistics collection is disabled"
 
 renderError :: CommandError -> String
 renderError (Unresolved ref) = "cannot resolve reference: " ++ renderReference ref
+renderError (RenderFailed err) = "cannot render graph: " ++ err
 renderError (DumpFailed err) = "cannot dump graph: " ++ err

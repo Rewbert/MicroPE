@@ -21,6 +21,8 @@ executable micrope
     other-modules:
       MicroPE.Node
       MicroPE.Dump
+      MicroPE.Graph
+      MicroPE.Render
       MicroPE.Heap
       MicroPE.Heap.Ptr
       MicroPE.ArrayHeap.Heap
