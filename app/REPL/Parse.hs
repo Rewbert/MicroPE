@@ -15,6 +15,8 @@ parseCommand line = case words line of
     ["size", ref] -> Execute . Query . Size <$> reference ref
     ["dump", ref, file] -> Execute . Query . (`Dump` file) <$> reference ref
     ["execio", mode, ref] -> Execute . Transform <$> (ExecIO <$> reference ref <*> parseMode mode)
+    ["specialise", ref, n] -> Execute . Transform <$> (SpecialiseGraph <$> reference ref <*> arity n)
+    ["specialiseio", ref, n] -> Execute . Transform <$> (SpecialiseIO <$> reference ref <*> arity n)
     ["update", ref, node] -> Execute . Transform <$> (Update <$> reference ref <*> updateNode node)
     ["gc"] -> Right (Execute (Manage GC))
     ["stats"] -> Right (Execute (Query (Statistics False)))
@@ -22,11 +24,14 @@ parseCommand line = case words line of
     ["quit"] -> Right Quit
     [":q"] -> Right Quit
     [] -> Left "empty command"
-    _ -> Left "usage: render REF | cell REF | size REF | dump REF FILE | execio (run|specialise) REF | update REF NODE | gc | stats [diff] | quit"
+    _ -> Left "usage: render REF | cell REF | size REF | dump REF FILE | execio (run|specialise) REF | specialise REF ARITY | specialiseio REF ARITY | update REF NODE | gc | stats [diff] | quit"
   where
     parseMode "run" = Right Run
     parseMode "specialise" = Right Specialise
     parseMode _ = Left "mode must be run or specialise"
+    arity s = case readMaybe s of
+        Just n | n >= 0 -> Right n
+        _ -> Left "arity must be a non-negative integer"
 
 updateNode :: String -> Either String UpdateNode
 updateNode ('#':s) = case readMaybe s of

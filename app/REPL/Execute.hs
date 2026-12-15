@@ -28,6 +28,7 @@ data Result
     | GraphSize Reference Int -- ^ The referenced graph had this size
     | Collected               -- ^ Garbage was collected
     | Executed E.Outcome      -- ^ Something was executed, with this outcome
+    | Specialised Ptr         -- ^ Root of the specialised graph
     | Dumped FilePath         -- ^ Dumped the reachable graph to the filepath.
                               -- NOTE: I should add more info here, for a more interesting
                               -- message (name of graph, size of comb file, etc).
@@ -128,6 +129,14 @@ executeTransform (ExecIO ref mode) = withReference ref $ \p -> do
             E.Residual r -> r
     modify $ \st -> st { lastResult = Just result }
     return $ Executed outcome
+executeTransform (SpecialiseGraph ref n) = withReference ref $ \p -> do
+    result <- lift $ E.specialise p n
+    modify $ \st -> st { lastResult = Just result }
+    return $ Specialised result
+executeTransform (SpecialiseIO ref n) = withReference ref $ \p -> do
+    result <- lift $ E.specialiseIO p n
+    modify $ \st -> st { lastResult = Just result }
+    return $ Specialised result
 executeTransform (Update ref newNode) = do
     target <- resolve ref
     case target of

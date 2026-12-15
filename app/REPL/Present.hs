@@ -22,6 +22,7 @@ renderResult Collected = "garbage collection complete"
 renderResult (Dumped file) = "wrote graph to " ++ file
 renderResult (Executed (E.Returned p)) = "returned value: " ++ show p ++ " (@result)"
 renderResult (Executed (E.Residual p)) = "residual action: " ++ show p ++ " (@result)"
+renderResult (Specialised p) = "specialised graph: " ++ show p ++ " (@result)"
 renderResult (StatisticsResult s) = unlines $
     ["dispatches: " ++ show (dispatches s), "rewrites:"] ++
     ["  " ++ name ++ ": " ++ show n | (name, n) <- M.toAscList (rewrites s)]

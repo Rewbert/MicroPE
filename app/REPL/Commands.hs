@@ -35,6 +35,11 @@ data QueryCommand
 data TransformCommand
     = ExecIO Reference Mode -- ^ Call the executor on the graph pointer to by the
                             -- reference, with the given mode.
+    | SpecialiseGraph Reference Int -- ^ Given a reference to a pure function, of
+                                    -- the given arity, specialise it with that many
+                                    -- dummy arguments.
+    | SpecialiseIO Reference Int    -- ^ Same as SpecialiseGraph, but where the function
+                                    -- is an IO computation.
     | Update Reference UpdateNode -- ^ Update a cell; cycles are not checked
 
 -- | Representation of a node to write to a cell
