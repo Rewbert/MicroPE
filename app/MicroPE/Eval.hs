@@ -77,28 +77,34 @@ data ArrayAction
 
 -- | Top-level IO executor.
 execIO :: Mode -> Ptr -> Eval Outcome
-execIO mode action = do
+execIO mode action = execIOCPS mode action return
+
+-- | Execute an action with an explicit continuation for its outcome.
+execIOCPS :: Mode -> Ptr -> (Outcome -> Eval Outcome) -> Eval Outcome
+execIOCPS mode action continue = do
     aView <- exposeAction mode action
     case aView of
-        Return v    -> return $ Returned v
-        Blocked m   -> return $ Residual m
-        Primitive m a -> execute mode m a
+        Return v      -> continue (Returned v)
+        Blocked m     -> continue (Residual m)
+        Primitive m a -> execute mode m a >>= continue
 
-        Bind m k -> do
-            result <- execIO mode m
-            case result of
-                Returned v -> new_app k v >>= execIO mode
+        Bind m k ->
+            execIOCPS mode m $ \result -> case result of
+                Returned v -> do
+                    next <- new_app k v
+                    execIOCPS mode next continue
                 Residual r -> do
                     k' <- specialiseCont k
-                    Residual <$> mkBind r k'
+                    bound <- mkBind r k'
+                    continue (Residual bound)
 
-        Then m n -> do
-            result <- execIO mode m
-            case result of
-                Returned _ -> execIO mode n
+        Then m n ->
+            execIOCPS mode m $ \result -> case result of
+                Returned _ -> execIOCPS mode n continue
                 Residual r -> do
                     n' <- specialiseAction n
-                    Residual <$> mkThen r n'
+                    sequenced <- mkThen r n'
+                    continue (Residual sequenced)
 
 -- | Actually look at an action and, depending on the mode, either execute it
 -- or partially evaluate it, yielding residual code.
