@@ -22,11 +22,13 @@ data Machine = Machine
     , frames  :: [[Ptr]]           -- ^ Stack frames, with the current one at the head of the list
     , stats   :: Stats             -- ^ Statistics gathered during partial evaluation/reduction
     , counter :: Int               -- ^ Fresh name supply
+    , virtualArrays :: [(Ptr, ArrayPtr)] -- ^ Arrays owned by the active specialisation
+    , specialisingIO :: Bool       -- ^ An IO specialisation is active
     }
 
 -- | The roots to preserve during GC are those that we find along the stack(s)
 instance Roots Machine where
-    roots m = nub $ concat (frames m) ++ roots (arrayHeap m)
+    roots m = nub $ concat (frames m) ++ map fst (virtualArrays m) ++ roots (arrayHeap m)
 
 -- | Get all the roots for garbage collection
 allRoots :: Eval [Ptr]
@@ -42,6 +44,8 @@ mkMachine h = Machine { heap    = h
                       , frames  = []
                       , stats   = emptyStats
                       , counter = 0
+                      , virtualArrays = []
+                      , specialisingIO = False
                       }
 
 -- | Update statistics when collection is enabled.

@@ -27,6 +27,8 @@ executable micrope
       MicroPE.Heap
       MicroPE.Heap.Ptr
       MicroPE.ArrayHeap.Heap
+      MicroPE.ArrayHeap.Materialise
+      MicroPE.Residual
       MicroPE.ArrayHeap.Ptr
       MicroPE.Runtime.Machine
       MicroPE.Runtime.Program

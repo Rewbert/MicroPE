@@ -20,6 +20,9 @@ import MicroPE.Runtime.Machine
 import MicroPE.Runtime.Stats (recordDispatch, recordRewrite)
 import MicroPE.Abstract.View
 import MicroPE.Abstract
+import MicroPE.GC (live)
+import MicroPE.ArrayHeap.Materialise (materialise)
+import MicroPE.Residual (mkReturn, mkBind, mkThen)
 
 -- * ExecIO
 
@@ -27,6 +30,7 @@ import MicroPE.Abstract
 data Mode
     = Run        -- ^ Perform effects (only meaningful for some effects)
     | Specialise -- ^ Produce residual code
+    deriving Eq
 
 data Outcome
     = Returned Ptr -- ^ v      :: a
@@ -77,34 +81,91 @@ data ArrayAction
 
 -- | Top-level IO executor.
 execIO :: Mode -> Ptr -> Eval Outcome
-execIO mode action = execIOCPS mode action return
+execIO Run action = execIOCPS Run action return
+execIO Specialise action = do
+    before <- get
+    let nested = specialisingIO before
+    modify $ \m -> m { specialisingIO = True }
+    result <- execIOCPS Specialise action $ \outcome -> case outcome of
+        Returned value -> do
+            escapes <- reachableVirtualArrays value
+            if not nested && not (null escapes)
+                then materialiseOutcome escapes (return outcome)
+                else return outcome
+        Residual _ -> return outcome
+    case (nested, result) of
+        (True, Residual _) -> put before >> return (Residual action)
+        _ -> do
+            modify $ \m -> m { specialisingIO = nested
+                              , virtualArrays = if nested then virtualArrays m else [] }
+            return result
 
 -- | Execute an action with an explicit continuation for its outcome.
 execIOCPS :: Mode -> Ptr -> (Outcome -> Eval Outcome) -> Eval Outcome
 execIOCPS mode action continue = do
     aView <- exposeAction mode action
     case aView of
-        Return v      -> continue (Returned v)
-        Blocked m     -> continue (Residual m)
-        Primitive m a -> execute mode m a >>= continue
+        Return v -> continue (Returned v)
+        Blocked m -> blocked m
 
-        Bind m k ->
-            execIOCPS mode m $ \result -> case result of
-                Returned v -> do
-                    next <- new_app k v
-                    execIOCPS mode next continue
-                Residual r -> do
-                    k' <- specialiseCont k
-                    bound <- mkBind r k'
-                    continue (Residual bound)
+        Primitive m a -> do
+            result <- execute mode m a
+            case (mode, result) of
+                (Specialise, Residual r) -> do
+                    arrays <- case a of
+                        ArrayAction _ -> reachableVirtualArrays r
+                        ForeignAction Putb _ -> reachableVirtualArrays r
+                        _ -> gets virtualArrays
+                    residualAction arrays r continue
+                _ -> continue result
 
-        Then m n ->
-            execIOCPS mode m $ \result -> case result of
-                Returned _ -> execIOCPS mode n continue
-                Residual r -> do
-                    n' <- specialiseAction n
-                    sequenced <- mkThen r n'
-                    continue (Residual sequenced)
+        Bind m k -> execIOCPS mode m $ \result -> case result of
+            Returned v -> new_app k v >>= \next -> execIOCPS mode next continue
+            Residual r -> do
+                k' <- specialiseCont k
+                bound <- mkBind r k'
+                continue (Residual bound)
+
+        Then m n -> execIOCPS mode m $ \result -> case result of
+            Returned _ -> execIOCPS mode n continue
+            Residual r -> do
+                n' <- specialiseAction n
+                sequenced <- mkThen r n'
+                continue (Residual sequenced)
+  where
+    blocked :: Ptr -> Eval Outcome
+    blocked m = case mode of
+        Run -> continue (Residual m)
+        Specialise -> gets virtualArrays >>= \arrays -> residualAction arrays m continue
+
+-- | Tracked virtual arrays reachable from a graph root.
+reachableVirtualArrays :: Ptr -> Eval [(Ptr, ArrayPtr)]
+reachableVirtualArrays root = do
+    arrays <- gets virtualArrays
+    h <- gets heap
+    let reachable = live [root] h
+    return $ filter (\(Ptr cell, _) -> IS.member cell reachable) arrays
+
+-- | Residualise an action and specialise its continuation under a fresh result.
+residualAction :: [(Ptr, ArrayPtr)] -> Ptr -> (Outcome -> Eval Outcome) -> Eval Outcome
+residualAction arrays action continue =
+    materialiseOutcome arrays (residualWithoutMaterialising action continue)
+
+residualWithoutMaterialising :: Ptr -> (Outcome -> Eval Outcome) -> Eval Outcome
+residualWithoutMaterialising action continue = do
+    (name, value) <- freshDummy
+    result <- continue (Returned value)
+    body <- outcomeAction result
+    k <- abstract name body
+    Residual <$> mkBind action k
+
+outcomeAction :: Outcome -> Eval Ptr
+outcomeAction (Returned value) = mkReturn value
+outcomeAction (Residual action) = return action
+
+materialiseOutcome :: [(Ptr, ArrayPtr)] -> Eval Outcome -> Eval Outcome
+materialiseOutcome [] next = next
+materialiseOutcome arrays next = Residual <$> materialise arrays (next >>= outcomeAction)
 
 -- | Actually look at an action and, depending on the mode, either execute it
 -- or partially evaluate it, yielding residual code.
@@ -144,61 +205,69 @@ standardHandle mode p = do
                     Specialise -> return Nothing
                     Run -> error "unsupported foreign handle"
 
--- | Execute an array action, retaining its original pointer if blocked.
+-- | Execute array actions when their arguments and array identity are known.
 executeArray :: Mode -> Ptr -> ArrayAction -> Eval Outcome
-executeArray Specialise p action = do
-    mapM_ (evali Specialise) (arrayArguments action)
-    return $ Residual p
-executeArray Run p action =
-    case action of
-        Alloc len initial -> do
-            n <- evalInt Run len
-            case n of
-                Nothing -> return $ Residual p
-                Just n' -> Returned <$> allocArray n' initial
+executeArray mode p action = case action of
+    Alloc len initial -> do
+        n <- evalInt mode len
+        case n of
+            Just len' | mode == Run || len' >= 0 -> do
+                cell <- allocArray len' initial
+                register cell
+            _ -> blocked
+    Copy source              -> withArray source       $ \array    -> copyArray array >>= register
+    Size source              -> withArray source       $ \array    -> Returned <$> (arraySize array >>= mk_int)
+    Read source index        -> withIndex source index $ \array ix -> Returned <$> readArray array ix
+    Write source index value -> withIndex source index $ \array ix -> do
+        writeArray array ix value
+        Returned . combUnit <$> asks snd
+  where
+    blocked :: Eval Outcome
+    blocked = return (Residual p)
 
-        Copy array -> do
-            a <- evalArray Run array
-            case a of
-                Nothing -> return $ Residual p
-                Just a' -> Returned <$> copyArray a'
+    -- | Register a pointer (and its pointed-to array) as virtual
+    register :: Ptr -> Eval Outcome
+    register cell = do
+        when (mode == Specialise) $ do
+            Array array <- gets (MicroPE.Heap.lookup cell . heap)
+            modify $ \m -> m { virtualArrays = (cell, array) : virtualArrays m }
+        return (Returned cell)
 
-        Size array -> do
-            a <- evalArray Run array
-            case a of
-                Nothing -> return $ Residual p
-                Just a' -> Returned <$> (arraySize a' >>= mk_int)
+    -- | Apply an operation to an ArrayPtr, yielding an Outcome, only if
+    -- the array is 'usable' (in Run mode, all arrays are usable, and during
+    -- specialisation, only virtual arrays are usable)
+    withArray :: Ptr -> (ArrayPtr -> Eval Outcome) -> Eval Outcome
+    withArray source k = do
+        result <- evalArray mode source
+        case result of
+            Nothing -> blocked
+            Just array -> do
+                usable <- usableArray array
+                if usable then k array else blocked
 
-        Read array index -> do
-            ix <- evalInt Run index
-            case ix of
-                Nothing -> return $ Residual p
-                Just ix' -> do
-                    a <- evalArray Run array
-                    case a of
-                        Nothing -> return $ Residual p
-                        Just a' -> Returned <$> readArray a' ix'
+    -- | Apply an operation to an array and an index into that array
+    withIndex :: Ptr -> Ptr -> (ArrayPtr -> Int -> Eval Outcome) -> Eval Outcome
+    withIndex source index k = do
+        ix <- evalInt mode index
+        case ix of
+            Nothing -> blocked
+            Just i -> withArray source $ \array -> do
+                usable <- usableIndex array i
+                if usable then k array i else blocked
 
-        Write array index value -> do
-            ix <- evalInt Run index
-            case ix of
-                Nothing -> return $ Residual p
-                Just ix' -> do
-                    a <- evalArray Run array
-                    case a of
-                        Nothing -> return $ Residual p
-                        Just a' -> do
-                            writeArray a' ix' value
-                            Returned . combUnit <$> asks snd
+    -- | In Run mode, all arrays are usable. In Specialise mode, only
+    -- the virtual arrays are usable.
+    usableArray :: ArrayPtr -> Eval Bool
+    usableArray _ | mode == Run = return True
+    usableArray array = elem array . map snd <$> gets virtualArrays
 
--- | Argument pointers in the order they are specialised.
-arrayArguments :: ArrayAction -> [Ptr]
-arrayArguments action = case action of
-    Alloc len initial     -> [len, initial]
-    Copy array            -> [array]
-    Size array            -> [array]
-    Read array index      -> [index, array]
-    Write array index val -> [index, array, val]
+    -- | In Run mode, all indexes are usable. In Specialise mode, we
+    -- check that the index is within bounds.
+    usableIndex :: ArrayPtr -> Int -> Eval Bool
+    usableIndex _ _ | mode == Run = return True
+    usableIndex array i = do
+        len <- arraySize array
+        return (i >= 0 && i < len)
 
 -- | Call the pure reducer, evali, until it encounters an action (or gets stuck)
 exposeAction :: Mode -> Ptr -> Eval IOView
@@ -260,26 +329,6 @@ specialiseWith reduceBody root n
         body <- foldM new_app root (map snd dummies)
         residual <- reduceBody body
         foldM (flip abstract) residual (reverse (map fst dummies))
-
--- | Build "IO.return @ v"
-mkReturn :: Ptr -> Eval Ptr
-mkReturn v = do
-    k <- asks snd
-    new_app (prim "IO.return" k) v
-
--- | Build "IO.>>= m k"
-mkBind :: Ptr -> Ptr -> Eval Ptr
-mkBind m k = do
-    kn <- asks snd
-    e1 <- new_app (prim "IO.>>=" kn) m
-    new_app e1 k
-
--- | Build "IO.>> m n"
-mkThen :: Ptr -> Ptr -> Eval Ptr
-mkThen m n = do
-    k <- asks snd
-    e1 <- new_app (prim "IO.>>" k) m
-    new_app e1 n
 
 -- * EvalI
 
