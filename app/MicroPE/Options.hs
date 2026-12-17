@@ -9,6 +9,7 @@ data Options = Options
     { optHashCons  :: Bool -- ^ Should hash consing be enabled?
     , optCollStats :: Bool -- ^ Should the PE collect statistics as it runs?
     , optLeaveFromUTF8 :: Bool -- ^ Leave fromUTF8 applications during specialisation
+    , optVirtualizeArrays :: Bool -- ^ Execute known array operations during specialisation
 
     , optITLow    :: Int -- ^ Low bound for the int table
     , optITHigh   :: Int -- ^ High bound for the int table
@@ -31,6 +32,9 @@ optionsP = Options
     <*> switch
           (  long "leave-from-utf8"
           <> help "Leave fromUTF8 applications during specialisation" )
+    <*> flag True False
+          (  long "dont-virtualize-arrays"
+          <> help "Leave all array operations in the residual program" )
     <*> option auto
           (  long "int-table-low"
           <> showDefault

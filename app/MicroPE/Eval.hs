@@ -14,7 +14,7 @@ import MicroPE.Heap.Ptr
 import MicroPE.ArrayHeap.Ptr
 import MicroPE.Heap
 import MicroPE.Node
-import MicroPE.Options (optLeaveFromUTF8)
+import MicroPE.Options (optLeaveFromUTF8, optVirtualizeArrays)
 import MicroPE.Runtime.Program
 import MicroPE.Runtime.Machine
 import MicroPE.Runtime.Stats (recordDispatch, recordRewrite)
@@ -207,7 +207,18 @@ standardHandle mode p = do
 
 -- | Execute array actions when their arguments and array identity are known.
 executeArray :: Mode -> Ptr -> ArrayAction -> Eval Outcome
-executeArray mode p action = case action of
+executeArray Specialise p action = do
+    virtualize <- asks (optVirtualizeArrays . fst)
+    if virtualize
+        then executeKnownArray Specialise p action
+        else do
+            mapM_ (evali Specialise) (arrayArguments action)
+            return (Residual p)
+executeArray Run p action = executeKnownArray Run p action
+
+-- | Execute an array action when its arguments and array identity are known.
+executeKnownArray :: Mode -> Ptr -> ArrayAction -> Eval Outcome
+executeKnownArray mode p action = case action of
     Alloc len initial -> do
         n <- evalInt mode len
         case n of
@@ -268,6 +279,15 @@ executeArray mode p action = case action of
     usableIndex array i = do
         len <- arraySize array
         return (i >= 0 && i < len)
+
+-- | Array arguments in the order they are specialised.
+arrayArguments :: ArrayAction -> [Ptr]
+arrayArguments action = case action of
+    Alloc len initial     -> [len, initial]
+    Copy array            -> [array]
+    Size array            -> [array]
+    Read array index      -> [index, array]
+    Write array index val -> [index, array, val]
 
 -- | Call the pure reducer, evali, until it encounters an action (or gets stuck)
 exposeAction :: Mode -> Ptr -> Eval IOView
