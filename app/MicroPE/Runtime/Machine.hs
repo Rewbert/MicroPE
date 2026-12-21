@@ -15,6 +15,7 @@ import MicroPE.Options
     ( Options(optITHigh, optCollStats, optHashCons, optITLow) )
 import MicroPE.Runtime.Program
 import MicroPE.Runtime.Stats
+import MicroPE.Runtime.Trace
 
 -- | One observation per unary specialisation.
 data Fusion
@@ -34,6 +35,7 @@ data Machine = Machine
     , arrayHeap :: AH.ArrayHeap    -- ^ The heap in which we allocate arrays
     , frames  :: [[Ptr]]           -- ^ Stack frames, with the current one at the head of the list
     , stats   :: Stats             -- ^ Statistics gathered during partial evaluation/reduction
+    , reductionTrace :: !Trace
     , counter :: Int               -- ^ Fresh name supply
     , virtualArrays :: [(Ptr, ArrayPtr)] -- ^ Arrays owned by the active specialisation
     , specialisingIO :: Bool       -- ^ An IO specialisation is active
@@ -58,6 +60,7 @@ mkMachine h = Machine { heap    = h
                       , arrayHeap = AH.empty
                       , frames  = []
                       , stats   = emptyStats
+                      , reductionTrace = emptyTrace
                       , counter = 0
                       , virtualArrays = []
                       , specialisingIO = False

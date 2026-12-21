@@ -33,6 +33,7 @@ executable micrope
       MicroPE.Runtime.Machine
       MicroPE.Runtime.Program
       MicroPE.Runtime.Stats
+      MicroPE.Runtime.Trace
       MicroPE.Load.Prelude
       MicroPE.Load
       MicroPE.Options

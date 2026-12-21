@@ -18,6 +18,7 @@ import MicroPE.Options (optLeaveFromUTF8, optVirtualizeArrays)
 import MicroPE.Runtime.Program
 import MicroPE.Runtime.Machine
 import MicroPE.Runtime.Stats (recordDispatch, recordRewrite)
+import MicroPE.Runtime.Trace (TraceEntry(..), recordTrace, traceEnabled)
 import MicroPE.Abstract.View
 import MicroPE.Abstract
 import qualified MicroPE.Fusion as Fusion
@@ -99,7 +100,10 @@ execIO Specialise action = do
                 _ -> return outcome
         Residual _ -> return outcome
     case (nested, result) of
-        (True, Residual _) -> put before >> return (Residual action)
+        (True, Residual _) -> do
+            t <- gets reductionTrace
+            put before { reductionTrace = t }
+            return (Residual action)
         _ -> do
             modify $ \m -> m { specialisingIO = nested
                               , virtualArrays = if nested then virtualArrays m else [] }
@@ -409,6 +413,13 @@ reduce :: Mode -> Ptr -> Eval HeadResult
 reduce mode p = do
     collectStats recordDispatch
     node <- gets (MicroPE.Heap.lookup p . heap)
+    enabled <- gets (traceEnabled . reductionTrace)
+    when enabled $ do
+        spine <- currentFrame
+        args <- mapM (\app -> do
+            a <- arg app
+            a `seq` return a) spine
+        modify' $ \m -> m { reductionTrace = recordTrace (TraceEntry p node args) (reductionTrace m) }
     case node of
         Ind q -> reduce mode q
         App f _ -> do
