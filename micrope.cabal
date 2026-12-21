@@ -44,6 +44,7 @@ executable micrope
       MicroPE.Abstract.Free
       MicroPE.Abstract.Rules
       MicroPE.Abstract.View
+      MicroPE.Fusion
       MicroPE.Eval
       REPL.Monad
       REPL.REPL

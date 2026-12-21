@@ -12,8 +12,21 @@ import MicroPE.Heap
 import qualified MicroPE.ArrayHeap.Heap as AH
 import MicroPE.ArrayHeap.Ptr
 import MicroPE.Options
+    ( Options(optITHigh, optCollStats, optHashCons, optITLow) )
 import MicroPE.Runtime.Program
 import MicroPE.Runtime.Stats
+
+-- | One observation per unary specialisation.
+data Fusion
+    = Awaiting Ptr Ptr          -- ^ Applied body and its dummy
+    | Recorded Ptr Ptr Pattern  -- ^ Recursive cell, dummy and observed spine
+
+-- | Arguments before and after the dummy.
+data Pattern = Pattern [Ptr] [Ptr]
+
+instance Roots Fusion where
+    roots (Awaiting body x) = [body, x]
+    roots (Recorded self x (Pattern pre post)) = self : x : pre ++ post
 
 -- | Mutable state of the partial evaluator
 data Machine = Machine
@@ -24,11 +37,13 @@ data Machine = Machine
     , counter :: Int               -- ^ Fresh name supply
     , virtualArrays :: [(Ptr, ArrayPtr)] -- ^ Arrays owned by the active specialisation
     , specialisingIO :: Bool       -- ^ An IO specialisation is active
+    , fusion :: Maybe Fusion
     }
 
 -- | The roots to preserve during GC are those that we find along the stack(s)
 instance Roots Machine where
-    roots m = nub $ concat (frames m) ++ map fst (virtualArrays m) ++ roots (arrayHeap m)
+    roots m = nub $ concat (frames m) ++ map fst (virtualArrays m)
+                 ++ roots (arrayHeap m) ++ foldMap roots (fusion m)
 
 -- | Get all the roots for garbage collection
 allRoots :: Eval [Ptr]
@@ -46,6 +61,7 @@ mkMachine h = Machine { heap    = h
                       , counter = 0
                       , virtualArrays = []
                       , specialisingIO = False
+                      , fusion = Nothing
                       }
 
 -- | Update statistics when collection is enabled.

@@ -186,5 +186,6 @@ primitives = [
              ,"bslength"
              ,"bssubstr" -- 130
              , "nounroll"
+             , "observe"
              , "unrollifstatic"
              ]

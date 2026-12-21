@@ -20,6 +20,7 @@ import MicroPE.Runtime.Machine
 import MicroPE.Runtime.Stats (recordDispatch, recordRewrite)
 import MicroPE.Abstract.View
 import MicroPE.Abstract
+import qualified MicroPE.Fusion as Fusion
 import MicroPE.GC (live)
 import MicroPE.ArrayHeap.Materialise (materialise)
 import MicroPE.Residual (mkReturn, mkBind, mkThen)
@@ -89,9 +90,13 @@ execIO Specialise action = do
     result <- execIOCPS Specialise action $ \outcome -> case outcome of
         Returned value -> do
             escapes <- reachableVirtualArrays value
-            if not nested && not (null escapes)
-                then materialiseOutcome escapes (return outcome)
-                else return outcome
+            case (nested, escapes, fusion before) of
+                (_, [], _) -> return outcome
+                (False, _, _) -> materialiseOutcome escapes (return outcome)
+                -- A shared performIO thunk (e.g. stdout) must not introduce
+                -- an array dummy into the fixed arguments of a recursive call.
+                (True, _, Just (Recorded {})) -> return (Residual action)
+                _ -> return outcome
         Residual _ -> return outcome
     case (nested, result) of
         (True, Residual _) -> put before >> return (Residual action)
@@ -346,9 +351,11 @@ specialiseWith reduceBody root n
     | n < 0 = error "specialise: negative arity"
     | otherwise = do
         dummies <- replicateM n freshDummy
-        body <- foldM new_app root (map snd dummies)
-        residual <- reduceBody body
-        foldM (flip abstract) residual (reverse (map fst dummies))
+        let args = map snd dummies
+        body <- foldM new_app root args
+        Fusion.withFusion root body args $ do
+            residual <- reduceBody body
+            foldM (flip abstract) residual (reverse (map fst dummies))
 
 -- * EvalI
 
@@ -407,6 +414,8 @@ reduce mode p = do
         App f _ -> do
             push p
             reduce mode f
+        Lit (LPrim "observe")  -> annotation mode p Observe
+        Lit (LPrim "nounroll") -> annotation mode p NoUnroll
         Lit (LPrim name) ->
             -- is the primitive an operation that the reducer should perform?
             case operation mode name of
@@ -426,6 +435,24 @@ reduce mode p = do
             Nothing -> error $ "unsupported foreign call: " <> name
         Dummy _ -> return Stuck
         _ -> reduceValue p node
+
+data Annotation = Observe | NoUnroll
+
+-- | Skip the annotation without overwriting the shared (observe f) or (dyn f).
+annotation :: Mode -> Ptr -> Annotation -> Eval HeadResult
+annotation mode p marker = do
+    spine <- currentFrame
+    case (mode, marker, spine) of
+        (_, _, []) -> return (WHNF p)
+        (Specialise, NoUnroll, _) -> Fusion.foldBack spine >> return Stuck
+        (_, _, a : rest) -> do
+            when (mode == Specialise) (Fusion.observe spine)
+            f <- arg a
+            case rest of
+                b : _ -> setfun b f
+                [] -> return ()
+            putFrame rest
+            reduce mode f
 
 -- | Return a value in WHNF, or report an invalid application.
 reduceValue :: Ptr -> Node -> Eval HeadResult
