@@ -36,7 +36,8 @@ completeInput left word = do
 
         -- based on what is to the left of the cursor, propose items that can follow
         candidates = case words (reverse left) of
-            []                       -> ["render", "cell", "fun", "arg", "size", "dump", "dot", "execio", "specialise", "specialiseio", "update", "gc", "stats", "quit", ":q"]
+            []                       -> ["render", "cell", "fun", "arg", "size", "dump", "dot", "execio", "specialise", "specialiseio", "update", "gc", "stats", "trace", "quit", ":q"]
+            ["trace"]                -> ["on", "off", "show"]
             ["stats"]                -> ["diff"]
             ["render"]               -> references
             ["cell"]                 -> references

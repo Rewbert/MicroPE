@@ -27,10 +27,13 @@ parseCommand line = case words line of
     ["gc"] -> Right (Execute (Manage GC))
     ["stats"] -> Right (Execute (Query (Statistics False)))
     ["stats", "diff"] -> Right (Execute (Query (Statistics True)))
+    ["trace", "on", n] -> Execute . Manage . StartTrace <$> positive n
+    ["trace", "off"] -> Right (Execute (Manage StopTrace))
+    ["trace", "show"] -> Right (Execute (Query ShowTrace))
     ["quit"] -> Right Quit
     [":q"] -> Right Quit
     [] -> Left "empty command"
-    _ -> Left "usage: render REF | cell REF | fun REF | arg REF | size REF | dump REF FILE | dot REF [FILE.png|FILE.pdf] | execio (run|specialise) REF | specialise REF ARITY | specialiseio REF ARITY | update REF NODE | gc | stats [diff] | quit"
+    _ -> Left "usage: render REF | cell REF | fun REF | arg REF | size REF | dump REF FILE | dot REF [FILE.png|FILE.pdf] | execio (run|specialise) REF | specialise REF ARITY | specialiseio REF ARITY | update REF NODE | gc | stats [diff] | trace (on N|off|show) | quit"
   where
     parseMode "run" = Right Run
     parseMode "specialise" = Right Specialise
@@ -38,6 +41,9 @@ parseCommand line = case words line of
     arity s = case readMaybe s of
         Just n | n >= 0 -> Right n
         _ -> Left "arity must be a non-negative integer"
+    positive s = case readMaybe s of
+        Just n | n > 0 -> Right n
+        _ -> Left "trace size must be a positive integer"
     dotFormat file = case map toLower (takeExtension file) of
         ".png" -> Right PNG
         ".pdf" -> Right PDF

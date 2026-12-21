@@ -6,6 +6,7 @@ import qualified Data.Map.Strict as M
 import qualified Data.Text.Lazy as T
 import qualified MicroPE.Eval as E
 import MicroPE.Runtime.Stats (Stats(..))
+import MicroPE.Runtime.Trace (TraceEntry(..))
 import REPL.Commands
 import REPL.Execute
 
@@ -32,6 +33,12 @@ renderResult StatisticsDisabled = "statistics collection is disabled"
 renderResult (Updated ptr node) = show ptr ++ " -> " ++ show node
 renderResult (DotRendered contents) = T.unpack contents
 renderResult (DotWritten file) = "wrote graph to " ++ file
+renderResult (TraceResult entries) = unlines (map renderEntry entries)
+  where
+    renderEntry :: TraceEntry -> String
+    renderEntry (TraceEntry ptr node args) = show ptr ++ " -> " ++ show node ++ " (spine arguments " ++ show args ++ ")"
+renderResult (TraceStarted n) = "tracing enabled (last " ++ show n ++ " visits)"
+renderResult TraceStopped = "tracing disabled"
 
 renderError :: CommandError -> String
 renderError (Unresolved ref) = "cannot resolve reference: " ++ renderReference ref

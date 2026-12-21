@@ -32,6 +32,7 @@ data QueryCommand
     | Dump Reference FilePath -- ^ Write the reachable graph as a combinator file
     | Dot Reference (Maybe (FilePath, DotFormat)) -- ^ Display DOT or write an image
     | Statistics Bool         -- ^ Statistics after the last command, or its contribution
+    | ShowTrace
     deriving Show
 
 data DotFormat = PNG | PDF deriving Show
@@ -56,5 +57,7 @@ data UpdateNode
 -- | Commands that perform some kind of management tasks
 data ManageCommand
     = GC -- ^ Perform a GC
+    | StartTrace Int
+    | StopTrace
     deriving Show
 

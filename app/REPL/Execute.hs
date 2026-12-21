@@ -19,9 +19,11 @@ import qualified MicroPE.Heap as H
 import MicroPE.Heap.Ptr (Ptr(..))
 import MicroPE.Node (Node(..))
 import MicroPE.Options (optCollStats)
-import MicroPE.Runtime.Machine (heap, stats)
+import MicroPE.Runtime.Machine (heap, stats, reductionTrace)
 import qualified MicroPE.Runtime.Machine as Machine
 import MicroPE.Runtime.Stats (Stats, diffStats, emptyStats)
+import MicroPE.Runtime.Trace (TraceEntry, startTrace, traceEnabled, traceEntries)
+import Data.Foldable (toList)
 import REPL.Commands
 import REPL.Monad
 
@@ -42,6 +44,9 @@ data Result
     | Updated Ptr Node
     | DotRendered Text.Text
     | DotWritten FilePath
+    | TraceResult [TraceEntry]
+    | TraceStarted Int
+    | TraceStopped
 
 -- | Different errors that can be encountered while executing commands
 data CommandError
@@ -86,6 +91,9 @@ executeCommand (Transform cmd) = do
 
 -- | Execute query commands
 executeQuery :: QueryCommand -> REPL (Either CommandError Result)
+executeQuery ShowTrace = do
+    entries <- lift $ gets (toList . traceEntries . reductionTrace)
+    return $ Right (TraceResult entries)
 executeQuery (Statistics diff) = do
     enabled <- lift $ asks (optCollStats . fst)
     snapshots <- gets lastStats
@@ -218,6 +226,12 @@ executeManage GC = do
     rs <- replRoots <$> get
     lift $ gcWithAdditionalRoots rs
     return $ Right Collected
+executeManage (StartTrace n) = do
+    lift $ modify' $ \m -> m { reductionTrace = startTrace n }
+    return $ Right (TraceStarted n)
+executeManage StopTrace = do
+    lift $ modify' $ \m -> m { reductionTrace = (reductionTrace m) { traceEnabled = False } }
+    return $ Right TraceStopped
 
 -- | Run a REPL command with a reference. The reference will be resolved, after
 -- which the REPL command is invoked.
