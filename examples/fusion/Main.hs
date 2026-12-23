@@ -1,10 +1,10 @@
 module Main where
 
 dyn :: a -> a
-dyn = primitive "nounroll"
+dyn = _primitive "nounroll"
 
 observe :: a -> a
-observe = primitive "observe"
+observe = _primitive "observe"
 
 lists :: Int -> [Int]
 lists x = x : x : x : dyn lists (x + 1)
