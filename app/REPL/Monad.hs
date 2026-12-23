@@ -6,10 +6,12 @@ import Control.Monad.State
 import MicroPE.Heap.Ptr
 import MicroPE.Runtime.Machine
 import MicroPE.Runtime.Stats (Stats)
+import MicroPE.Runtime.Program (CombVersion)
 
 -- | State held by the REPL for the duration of a session
 data REPLSt = REPLSt
     { definitions :: M.Map String Ptr -- ^ The names and cell location of all definitions
+    , combVersion :: CombVersion
     , lastResult  :: Maybe Ptr        -- ^ If the last command produced a result on the heap, it
                                       -- is reachable through this pointer.
     , root        :: Ptr              -- ^ The root of the entire program
@@ -23,9 +25,10 @@ replRoots REPLSt{ definitions = ds, root = r, lastResult = result } =
     r : M.elems ds ++ maybe [] (:[]) result
 
 -- | Create an initial REPL state
-newREPLSt :: Ptr -> M.Map String Ptr -> REPLSt
-newREPLSt programRoot names =
+newREPLSt :: CombVersion -> Ptr -> M.Map String Ptr -> REPLSt
+newREPLSt version programRoot names =
     REPLSt { definitions = names
+           , combVersion = version
            , lastResult  = Nothing
            , root        = programRoot
            , lastStats   = Nothing

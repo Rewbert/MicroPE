@@ -2,7 +2,7 @@ module MicroPE.Eval where
 
 import Control.Monad.Reader
 import Control.Monad.State
-import Data.Bits (complement, shiftL, shiftR, (.&.), (.|.), xor)
+import Data.Bits (complement, countLeadingZeros, countTrailingZeros, popCount, shiftL, shiftR, (.&.), (.|.), xor)
 import Data.Char (chr, ord)
 import qualified Data.ByteString as BS
 import qualified Data.IntSet as IS
@@ -204,15 +204,26 @@ standardHandle :: Mode -> Ptr -> Eval (Maybe IO.Handle)
 standardHandle mode p = do
     result <- evali mode p
     case result of
-        Stuck -> return Nothing
-        WHNF q -> do
-            node <- gets (MicroPE.Heap.lookup q . heap)
-            case node of
-                Lit (LPrim "IO.stdout") -> return $ Just IO.stdout
-                Lit (LPrim "IO.stderr") -> return $ Just IO.stderr
-                _ -> case mode of
-                    Specialise -> return Nothing
-                    Run -> error "unsupported foreign handle"
+        WHNF _ -> unsupported
+        Stuck -> do
+            h <- gets heap
+            case MicroPE.Heap.lookup (MicroPE.Heap.follow p h) h of
+                App f a | MicroPE.Heap.lookup (MicroPE.Heap.follow f h) h == Lit (LPrim "fp2p") -> do
+                    handle <- evali mode a
+                    case handle of
+                        WHNF q -> do
+                            node <- gets (MicroPE.Heap.lookup q . heap)
+                            case node of
+                                Lit (LPrim "IO.stdout") -> return $ Just IO.stdout
+                                Lit (LPrim "IO.stderr") -> return $ Just IO.stderr
+                                _ -> unsupported
+                        Stuck -> unsupported
+                _ -> unsupported
+  where
+    unsupported :: Eval (Maybe IO.Handle)
+    unsupported = case mode of
+        Specialise -> return Nothing
+        Run -> error "unsupported foreign handle"
 
 -- | Execute array actions when their arguments and array identity are known.
 executeArray :: Mode -> Ptr -> ArrayAction -> Eval Outcome
@@ -599,13 +610,11 @@ seqPrimitive mode [x, y] = do
         Stuck  -> return PrimitiveBlocked
 seqPrimitive _ _ = error "invalid arguments to seq"
 
--- | Convert a supported standard foreign pointer to a pointer.
+-- | Retain the conversion: a foreign pointer is not a raw pointer.
 foreignPtr :: Mode -> Primitive
 foreignPtr mode [p] = do
-    result <- standardHandle mode p
-    case result of
-        Just _  -> return $ Computed p
-        Nothing -> return PrimitiveBlocked
+    _ <- evali mode p
+    return PrimitiveBlocked
 foreignPtr _ _ = error "invalid arguments to fp2p"
 
 -- | Optionally retain fromUTF8 while specialising its argument to WHNF.
@@ -725,6 +734,9 @@ scalarPrimitive mode name = case name of
     "or"   -> binaryInt (.|.)
     "xor"  -> binaryInt xor
     "inv"  -> unaryInt complement
+    "popcount" -> unaryInt (popCount . (fromIntegral :: Int -> Word))
+    "clz" -> unaryInt (countLeadingZeros . (fromIntegral :: Int -> Word))
+    "ctz" -> unaryInt (countTrailingZeros . (fromIntegral :: Int -> Word))
     "shl"  -> binaryInt shiftL
     "shr"  -> binaryInt (\x n -> fromIntegral ((fromIntegral x :: Word) `shiftR` n))
     "ashr" -> binaryInt shiftR

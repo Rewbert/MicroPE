@@ -132,7 +132,8 @@ executeQuery (Dump ref file) = do
         Nothing -> return $ Left (Unresolved ref)
         Just p -> do
             h <- lift $ gets heap
-            case dumpComb h p of
+            version <- gets combVersion
+            case dumpComb version h p of
                 Left err -> return $ Left (DumpFailed err)
                 Right contents -> do
                     result <- liftIO $ try (T.writeFile file contents) :: REPL (Either IOException ())

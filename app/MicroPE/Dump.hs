@@ -16,6 +16,7 @@ import qualified MicroPE.Heap as H
 import MicroPE.Heap.Ptr (Ptr(..))
 import MicroPE.Graph (Name, Expr(..), Graph(..), extractGraph)
 import MicroPE.Node
+import MicroPE.Runtime.Program (CombVersion(..))
 
 -- | Errors that may be reported are simply strings
 type DumpError = String
@@ -23,16 +24,19 @@ type DumpError = String
 type AppLabels = M.Map Name Int
 
 -- | Serialize the graph reachable from a root in combinator format.
-dumpComb :: H.Heap -> Ptr -> Either DumpError T.Text
-dumpComb h ptr = do
+dumpComb :: CombVersion -> H.Heap -> Ptr -> Either DumpError T.Text
+dumpComb version h ptr = do
     graph <- extractGraph h ptr
     (r, labelCount) <- emitRoot graph
 
-    let header   = [ fromString "v7.0"
+    let header   = [ fromString (versionHeader version)
                    , fromString (show labelCount)]
         contents = header ++ [r <> singleton '}']
 
     return $ toLazyText $ foldMap (<> singleton '\n') contents
+
+versionHeader :: CombVersion -> String
+versionHeader V71 = "v7.1"
 
 -- | Emit the root expression and return the number of labels it defines.
 emitRoot :: Graph -> Either DumpError (Builder, Int)
@@ -86,7 +90,7 @@ literal l = case l of
     LUStr s | all ((< 256) . ord) s -> Right (singleton '"' <> foldMap byte s <> singleton '"')
             | otherwise -> Left "string contains a non-byte character"
 
-    LPrim s | validWord s && head s `notElem` "@}#_:&\"^![" -> Right (fromString s)
+    LPrim s | s `elem` primitives && s `notElem` unavailable71 -> Right (fromString s)
             | otherwise -> Left ("cannot dump primitive: " ++ show s)
 
     LForImp s | validWord s -> Right (singleton '^' <> fromString s)
@@ -97,6 +101,13 @@ literal l = case l of
 -- it would break.
 validWord :: String -> Bool
 validWord s = not (null s) && not (any isSpace s)
+
+-- Internal nodes, PE annotations and names absent from the pinned runtime.
+unavailable71 :: [String]
+unavailable71 = [ "BININT1", "BININT2", "UNINT1", "UNDBL1", "BINDBL1", "BINDBL2"
+                , "BINBS1", "BINBS2", "IO.>>='", "IO.getTimeMilli"
+                , "peekCAString", "peekCAStringLen", "bs+++"
+                , "nounroll", "observe", "unrollifstatic" ]
 
 -- | Encode a byte as a decimal escape.
 byte :: Char -> Builder

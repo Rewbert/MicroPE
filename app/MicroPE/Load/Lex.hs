@@ -34,14 +34,18 @@ nextToken s = case dropWhile isSpace s of
     []      -> Right Nothing
     '@' : r -> tok TApp r
     '}' : r -> tok TEnd r
+    '#' : '#' : _ -> Left "64-bit integer literals are not supported"
     '#' : r -> num (TLit . LInt) r
     '_' : r -> num TRef r
     ':' : r -> num TDef r
+    '&' : '&' : _ -> Left "float literals are not supported"
     '&' : r -> word (fmap (TLit . LDouble) . lexDouble) r
     '"' : r -> lexString r >>= \(str, r') -> tok (TLit (LUStr str)) r'
     '^' : r -> word (Right . TLit . LForImp) r
     '!' : _ -> Left "ticks are not supported"
     '[' : _ -> Left "arrays are not supported"
+    '%' : _ -> Left "GMP integer literals are not supported"
+    ';' : _ -> Left "function pointer literals are not supported"
     r       -> word (Right . TLit . LPrim) r
   where
     tok t r = Right (Just (t, r))

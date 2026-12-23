@@ -6,9 +6,13 @@ import qualified Data.IntMap as IM
 import MicroPE.Heap.Ptr
 import MicroPE.Roots
 
--- | Program object holding the constant values.
+-- | Combinator serialization format, independent of the runtime ABI.
+data CombVersion = V71 deriving (Eq, Show)
+
+-- | Program object holding the format and constant values.
 data Program = Program
-    { known :: Known -- ^ Known nodes, allocated just once
+    { combVersion :: CombVersion
+    , known :: Known -- ^ Known nodes, allocated just once
     }
 
 -- | The roots to preserve during GC are the constants
@@ -16,7 +20,7 @@ instance Roots Program where
     roots p = roots (known p)
 
 -- | Create a fresh Program object
-mkProgram :: Known -> Program
+mkProgram :: CombVersion -> Known -> Program
 mkProgram = Program
 
 -- | These are nodes that will be allocated and never garbage collected.

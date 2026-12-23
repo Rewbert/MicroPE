@@ -1,6 +1,8 @@
 module MicroPE.Load where
 
 import System.Directory
+import Data.Char (chr)
+import qualified Data.ByteString as BS
 
 import qualified Data.IntMap as IM
 import qualified Data.Map as M
@@ -15,14 +17,14 @@ import MicroPE.Options
 -- | Load the combinator file into the machine state
 load :: Options -> IO (Program, Machine, Ptr, M.Map String Ptr)
 load opts = do
-    file <- readInputFile (optInput opts)
+    file <- map (chr . fromIntegral) . BS.unpack <$> BS.readFile (optInput opts)
 
     let (program, heap') = setupProgram opts -- (Program, Heap)
     
-    (root, machine, labelMap) <- parseComb file (opts, known program) (mkMachine heap')
+    (version, root, machine, labelMap) <- parseComb file (opts, known program) (mkMachine heap')
     nameMap <- loadNames opts labelMap
 
-    return (program, machine, root, nameMap)
+    return (program { combVersion = version }, machine, root, nameMap)
 
 -- | Read the given file, after first checking whether it exists or not.
 readInputFile :: FilePath -> IO String
@@ -36,7 +38,7 @@ readInputFile fp = do
 setupProgram :: Options -> (Program, Heap)
 setupProgram opts =
     let (k, h) = allocPrelude (optITLow opts, optITHigh opts) MicroPE.Heap.empty
-    in (mkProgram k, h)
+    in (mkProgram V71 k, h)
 
 -- | Build a map that associates each definition name with a pointer to a cell in
 -- the graph where that definitions graph exists.

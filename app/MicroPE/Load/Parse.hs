@@ -12,28 +12,27 @@ import MicroPE.Runtime.Machine
 import MicroPE.Runtime.Program
 import MicroPE.Load.Lex
 
-supportedVersion :: String
-supportedVersion = "v7.0"
-
 -- | Top-level parser entry-point
-parseComb :: String -> (Options, Known) -> Machine -> IO (Ptr, Machine, IM.IntMap Ptr)
+parseComb :: String -> (Options, Known) -> Machine -> IO (CombVersion, Ptr, Machine, IM.IntMap Ptr)
 parseComb inp rdst m =
-    let rest = checkHeader inp
+    let (version, rest) = checkHeader inp
     in case lexComb rest of
         Left err -> error err
         Right ts -> do
             ((ptr, nameMap), machine) <- runEval (evalParser (parseTokens ts)) rdst m
-            return (ptr, machine, nameMap)
+            return (version, ptr, machine, nameMap)
 
 -- | Ensure that the combinator format is of the correct version
-checkHeader :: String -> String
+checkHeader :: String -> (CombVersion, String)
+checkHeader ('z':_) = error "compressed combinator files are not supported"
+checkHeader ('Z':_) = error "compressed combinator files are not supported"
 checkHeader inp = case lexHeader inp of
     Left err -> error err
     Right ((version, _numLabels), rest) ->
-        if version == supportedVersion
-            then rest
+        if version == "v7.1"
+            then (V71, rest)
             else error $ "unsupported combinator format version - expected: "
-                       <> supportedVersion <> " found: " <> version
+                       <> "v7.1 found: " <> version
 
 -- | State used during parsing
 data ParserState = ParserState
@@ -128,7 +127,7 @@ parseTokens (t:ts) = case t of
     TLit (LPrim p) -> do
         k <- lift $ asks snd
         let n = prim p k
-        push n
+        n `seq` push n
         parseTokens ts
     TLit l -> do
         p <- lift $ alloc (Lit l)
