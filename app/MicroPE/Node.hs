@@ -8,7 +8,7 @@ import MicroPE.ArrayHeap.Ptr
 data Lit
     = LInt Int
     | LDouble Double
-    | LUStr String   -- ^ UTF-8 encoded string
+    | LUStr String   -- ^ Bytes represented by characters in the range 0–255
     | LPrim String   -- ^ Combinator or other primitive
     | LForImp String -- ^ Foreign import, name
     deriving (Eq, Ord)

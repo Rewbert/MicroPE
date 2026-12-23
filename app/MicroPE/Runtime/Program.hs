@@ -7,7 +7,7 @@ import MicroPE.Heap.Ptr
 import MicroPE.Roots
 
 -- | Combinator serialization format, independent of the runtime ABI.
-data CombVersion = V71 deriving (Eq, Show)
+data CombVersion = V72 deriving (Eq, Show)
 
 -- | Program object holding the format and constant values.
 data Program = Program

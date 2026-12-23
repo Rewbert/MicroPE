@@ -36,7 +36,7 @@ dumpComb version h ptr = do
     return $ toLazyText $ foldMap (<> singleton '\n') contents
 
 versionHeader :: CombVersion -> String
-versionHeader V71 = "v7.1"
+versionHeader V72 = "v7.2"
 
 -- | Emit the root expression and return the number of labels it defines.
 emitRoot :: Graph -> Either DumpError (Builder, Int)
@@ -109,6 +109,19 @@ unavailable71 = [ "BININT1", "BININT2", "UNINT1", "UNDBL1", "BINDBL1", "BINDBL2"
                 , "peekCAString", "peekCAStringLen", "bs+++"
                 , "nounroll", "observe", "unrollifstatic" ]
 
--- | Encode a byte as a decimal escape.
+-- | Encode a byte using the v7.2 quoted-string representation.
 byte :: Char -> Builder
-byte c = singleton '\\' <> fromString (show (ord c)) <> singleton '&'
+byte c
+    | n < 0x20 = pair '^' (n + 0x20)
+    | c `elem` "\"^|\\" = singleton '\\' <> singleton c
+    | n < 0x7f = singleton c
+    | n == 0x7f = fromString "\\?"
+    | n < 0xa0 = pair '^' (n - 0x40)
+    | n < 0xff = pair '|' (n - 0x80)
+    | otherwise = fromString "\\_"
+  where
+    n :: Int
+    n = ord c
+
+    pair :: Char -> Int -> Builder
+    pair prefix value = singleton prefix <> singleton (toEnum value)

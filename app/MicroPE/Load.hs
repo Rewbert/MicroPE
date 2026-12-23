@@ -38,7 +38,7 @@ readInputFile fp = do
 setupProgram :: Options -> (Program, Heap)
 setupProgram opts =
     let (k, h) = allocPrelude (optITLow opts, optITHigh opts) MicroPE.Heap.empty
-    in (mkProgram V71 k, h)
+    in (mkProgram V72 k, h)
 
 -- | Build a map that associates each definition name with a pointer to a cell in
 -- the graph where that definitions graph exists.

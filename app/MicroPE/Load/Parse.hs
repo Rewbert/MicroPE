@@ -29,10 +29,10 @@ checkHeader ('Z':_) = error "compressed combinator files are not supported"
 checkHeader inp = case lexHeader inp of
     Left err -> error err
     Right ((version, _numLabels), rest) ->
-        if version == "v7.1"
-            then (V71, rest)
+        if version == "v7.2"
+            then (V72, rest)
             else error $ "unsupported combinator format version - expected: "
-                       <> "v7.1 found: " <> version
+                       <> "v7.2 found: " <> version
 
 -- | State used during parsing
 data ParserState = ParserState

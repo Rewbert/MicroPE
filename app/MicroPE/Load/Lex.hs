@@ -76,17 +76,22 @@ lexInt s = case s of
 lexDouble :: String -> Either String Double
 lexDouble w = maybe (Left $ "malformed double: " ++ w) Right (readMaybe w)
 
--- | Body of a string literal, up to and including the closing quote.
+-- | Decode a v7.2 quoted byte literal.
 lexString :: String -> Either String (String, String)
 lexString s = case s of
-    []        -> Left "unterminated string literal"
-    '"' : r   -> Right ([], r)
-    '\\' : r  -> do
-        (n, r') <- lexInt r
-        case r' of
-            '&' : r'' | n >= 0 && n < 256 -> first (chr n :) <$> lexString r''
-            _ -> Left $ "malformed escape at: " ++ take 20 r
-    c : r     -> first (c :) <$> lexString r
+    [] -> Left "unterminated string literal"
+    '"' : r -> Right ([], r)
+    '\\' : c : r | c `elem` "\"^|\\" -> add c r
+                  | c == '?' -> add (chr 0x7f) r
+                  | c == '_' -> add (chr 0xff) r
+    '^' : c : r | c >= ' ' && c <= '_' ->
+        add (chr (if c < '@' then ord c - 0x20 else ord c + 0x40)) r
+    '|' : c : r | c >= ' ' && c <= '~' -> add (chr (ord c + 0x80)) r
+    c : r | c >= ' ' && c <= '~' && c `notElem` "\\^|" -> add c r
+    _ -> Left $ "malformed byte string at: " ++ take 20 s
+  where
+    add :: Char -> String -> Either String (String, String)
+    add c r = first (c :) <$> lexString r
 
 -- | Lex the contents of a combinator file
 -- NOTE: You must have 'lexed off' the combinator version with @lexHeader@ first.
